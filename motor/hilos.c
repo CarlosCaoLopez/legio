@@ -1,0 +1,110 @@
+// Un grupo de hilos y un contador atómico: quien acaba coge el siguiente índice. Giran un rato antes de dormir.
+#include "comun.h"
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+#if defined(__x86_64__)
+#define RESPIRA() __builtin_ia32_pause()
+#else
+#define RESPIRA() __asm__ volatile("yield")
+#endif
+
+enum { MAX_HILOS = 64 };
+static const double GIRO_S = 0.0005;                      // hipótesis hasta medir en un Mac: ver medidas/maquina.md
+static pthread_mutex_t cerrojo = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t aviso = PTHREAD_COND_INITIALIZER;
+static struct { _Alignas(LINEA_CACHE) atomic_int sig; _Alignas(LINEA_CACHE) atomic_int dentro; _Alignas(LINEA_CACHE) atomic_uint vuelta; } T;
+static Tarea la_f; static void *el_ctx; static int la_n, nh = 1;
+static _Thread_local int ocupado;
+
+double ahora_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
+
+static void trabaja(int yo) {
+    ocupado = 1;
+    for (int i; (i = atomic_fetch_add_explicit(&T.sig, 1, memory_order_relaxed)) < la_n;) la_f(el_ctx, i, yo);
+    ocupado = 0;
+}
+static void *hilo(void *p) {
+    const int yo = (int)(intptr_t)p;
+#ifdef __APPLE__
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+    unsigned vista = 0;
+    for (;;) {
+        const double t0 = ahora_s();
+        while (atomic_load_explicit(&T.vuelta, memory_order_acquire) == vista) {
+            for (int k = 0; k < 64; k++) RESPIRA();
+            if (ahora_s() - t0 > GIRO_S) {
+                pthread_mutex_lock(&cerrojo);
+                while (atomic_load(&T.vuelta) == vista) pthread_cond_wait(&aviso, &cerrojo);
+                pthread_mutex_unlock(&cerrojo);
+            }
+        }
+        vista = atomic_load_explicit(&T.vuelta, memory_order_acquire);
+        trabaja(yo);
+        atomic_fetch_sub_explicit(&T.dentro, 1, memory_order_release);
+    }
+    return NULL;
+}
+void hilos_empieza(int n) {
+    if (n <= 0) n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+    n = imax(1, imin(n, MAX_HILOS));
+    pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 4u << 20); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    for (int i = 1; i < n; i++) { pthread_t h; if (pthread_create(&h, &a, hilo, (void *)(intptr_t)i)) break; nh = i + 1; }
+    pthread_attr_destroy(&a);
+}
+int hilos_cuantos(void) { return nh; }
+void reparte(int n, Tarea f, void *ctx) {
+    if (n <= 0) return;
+    if (n == 1 || nh == 1 || ocupado) { const int o = ocupado; ocupado = 1; for (int i = 0; i < n; i++) f(ctx, i, 0); ocupado = o; return; }
+    la_f = f; el_ctx = ctx; la_n = n;
+    atomic_store(&T.sig, 0); atomic_store(&T.dentro, nh - 1);
+    pthread_mutex_lock(&cerrojo);
+    atomic_fetch_add(&T.vuelta, 1);
+    pthread_cond_broadcast(&aviso);
+    pthread_mutex_unlock(&cerrojo);
+    trabaja(0);
+    while (atomic_load_explicit(&T.dentro, memory_order_acquire)) RESPIRA();
+}
+
+// ---- memoria de la página
+struct Bloque { Bloque *sig; size_t n; char pad[48]; };
+static Bloque *bloque(Memoria *m, size_t n) {
+    if (n > m->tope || m->total > m->tope - n) falla(m, "demasiada memoria");
+    Bloque *b = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (b == MAP_FAILED) falla(m, "no hay memoria");
+    b->n = n; b->sig = m->lista; m->lista = b; m->total += n;
+    return b;
+}
+void *pide(Memoria *m, size_t n) {
+    if (n > (size_t)1 << 40) falla(m, "tamaño absurdo");
+    n = (n + 63) & ~(size_t)63;
+    if (n > 1u << 20) return (char *)bloque(m, n + sizeof(Bloque)) + sizeof(Bloque);
+    if ((size_t)(m->fin - m->p) < n) { const size_t t = 4u << 20; Bloque *b = bloque(m, t); m->p = (char *)b + sizeof *b; m->fin = (char *)b + t; }
+    void *r = m->p; m->p += n;
+    return r;
+}
+void *pide0(Memoria *m, size_t n) { void *p = pide(m, n); if (n <= 1u << 20) memset(p, 0, n); return p; }   // lo grande sale de mmap: ya es cero
+void suelta_todo(Memoria *m) {
+    for (Bloque *b = m->lista, *s; b; b = s) { s = b->sig; munmap(b, b->n); }
+    m->lista = NULL; m->p = m->fin = NULL; m->total = 0;
+}
+void falla(Memoria *m, const char *motivo) { m->motivo = motivo; longjmp(*m->salida, 1); }
+void crece_vec(Memoria *m, void **v, size_t *cap, size_t n, size_t tam) {
+    const size_t c = *cap ? *cap * 2 : 16;
+    void *p = pide(m, c * tam);
+    if (n) memcpy(p, *v, n * tam);
+    *v = p; *cap = c;
+}
+void cronica(const char *fmt, ...) {
+    static int si = -1;
+    if (si < 0) si = getenv("MOTOR_CRONICA") != NULL;
+    if (!si) return;
+    va_list a; va_start(a, fmt); vfprintf(stderr, fmt, a); va_end(a); fputc('\n', stderr);
+}

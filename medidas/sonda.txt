@@ -1,0 +1,42 @@
+nucleos 16  pagina 4096
+
+== Reloj sostenido (GHz de cada hilo, del más rápido al más lento)
+ 1 hilos: 2.00
+ 2 hilos: 2.00 1.93
+ 3 hilos: 1.97 1.90 1.87
+ 4 hilos: 1.94 1.94 1.87 1.85
+ 6 hilos: 1.92 1.92 1.92 1.92 1.86 1.86
+ 8 hilos: 1.91 1.91 1.91 1.91 1.91 1.91 1.86 1.86
+10 hilos: 1.92 1.91 1.91 1.91 1.90 1.90 1.90 1.90 1.81 1.80
+12 hilos: 1.89 1.89 1.89 1.88 1.88 1.88 1.88 1.88 1.88 1.88 1.88 1.88
+14 hilos: 1.88 1.88 1.87 1.87 1.87 1.87 1.87 1.87 1.87 1.87 1.87 1.87 1.87 1.86
+16 hilos: 1.80 1.80 1.80 1.80 1.80 1.80 1.80 1.80 1.80 1.80 1.79 1.79 1.78 1.78 1.77 1.72
+
+== Rampa: GHz medios tras 400 ms parado (la arena lanza cada lector en frío)
+      ms:    0.5    1.0    2.0    5.0   10.0   20.0   40.0   60.0   80.0  120.0
+ 1 hilos:   0.81   0.89   0.92   1.02   2.09   2.08   2.21   2.05   2.06   2.06
+ 4 hilos:   1.54   1.62   1.63   1.72   1.63   1.94   2.01   1.99   1.97   2.02
+16 hilos:   1.37   1.44   1.44   1.66   1.79   1.82   1.82   1.81   1.85   1.87
+
+== Hilos (microsegundos)
+crear y unir 15 hilos: mediana 517, p90 638
+dormidos, tras   0.1 ms: el primero    24.4   el último    62.9 (mediana)    102.5 (p90)    819.0 (peor)
+dormidos, tras   1.0 ms: el primero    21.0   el último    90.9 (mediana)    121.1 (p90)    150.6 (peor)
+dormidos, tras  20.0 ms: el primero    56.1   el último   149.9 (mediana)    331.8 (p90)    716.2 (peor)
+girando , tras   0.1 ms: el primero     1.5   el último     1.5 (mediana)      1.9 (p90)    138.1 (peor)
+girando , tras   1.0 ms: el primero     1.5   el último     1.5 (mediana)      1.9 (p90)     16.8 (peor)
+girando , tras  20.0 ms: el primero     1.8   el último     1.9 (mediana)     63.4 (p90)   2998.1 (peor)
+
+== Memoria (GB/s)            primera escritura   reescribir      leer    copiar     fallo de página
+ 1 hilos:                              2.2         12.1      21.9      13.3        1.52 us/página
+ 2 hilos:                              3.7         14.4      28.9      16.6        0.83 us/página
+ 4 hilos:                              6.1         13.0      37.5      18.7        0.36 us/página
+ 8 hilos:                              8.6         11.2      35.2      18.8        0.11 us/página
+16 hilos:                             10.7         11.3      41.5      17.7        0.02 us/página
+
+== Leer singularidad_abismo.pdf (125 MB, en caché) sumando sus bytes (GB/s)
+ 1 hilos:  pread 128K 8.1  pread 256K 8.3  pread 1024K 8.0  pread 4096K 5.3  mmap 8.4
+ 2 hilos:  pread 128K 16.0  pread 256K 14.6  pread 1024K 15.0  pread 4096K 6.9  mmap 9.8
+ 4 hilos:  pread 128K 22.3  pread 256K 24.6  pread 1024K 21.3  pread 4096K 7.4  mmap 24.9
+ 8 hilos:  pread 128K 35.1  pread 256K 34.6  pread 1024K 21.9  pread 4096K 6.4  mmap 35.7
+16 hilos:  pread 128K 33.2  pread 256K 32.3  pread 1024K 8.4  pread 4096K 5.8  mmap 37.5

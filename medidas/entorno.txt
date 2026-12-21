@@ -1,0 +1,2 @@
+Linux kaox-ROG-Zephyrus-G15-GA502IU-GA502IU 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:32:28 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0

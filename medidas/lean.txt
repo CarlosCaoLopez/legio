@@ -1,0 +1,53 @@
+ℹ [2/14] Replayed Flate
+info: Flate.lean:193:0: 'Flate.trozos_ok' depends on axioms: [propext, Quot.sound]
+info: Flate.lean:194:0: 'Flate.marcadores_ok' depends on axioms: [propext, Quot.sound]
+info: Flate.lean:195:0: 'Flate.ventana_ok' depends on axioms: [propext, Quot.sound]
+ℹ [3/14] Replayed Trozos
+info: Trozos.lean:110:0: 'Trozos.resume_ok' depends on axioms: [propext, Quot.sound]
+ℹ [4/14] Replayed Orden
+info: Orden.lean:95:0: 'Orden.ultimo_append' depends on axioms: [propext, Quot.sound]
+info: Orden.lean:96:0: 'Orden.pinta_eq' depends on axioms: [propext]
+info: Orden.lean:97:0: 'Orden.mismo_color' depends on axioms: [propext]
+info: Orden.lean:98:0: 'Orden.recorta_ok' depends on axioms: [propext]
+ℹ [5/14] Replayed Oclusion
+info: Oclusion.lean:217:0: 'rapido_correcto' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [6/14] Replayed Convexo
+info: Convexo.lean:56:0: 'Convexo.dentro_ok' depends on axioms: [propext, Quot.sound]
+info: Convexo.lean:57:0: 'Convexo.fuera_ok' depends on axioms: [propext, Quot.sound]
+ℹ [7/14] Replayed Rondas
+info: Rondas.lean:151:0: 'Rondas.normal_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Rondas.lean:152:0: 'Rondas.mas_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Rondas.lean:153:0: 'Rondas.cabe_en_float32' depends on axioms: [propext, Quot.sound]
+info: Rondas.lean:154:0: 'Rondas.reduce_ok' depends on axioms: [propext]
+ℹ [8/14] Replayed Cadena
+info: Cadena.lean:53:0: 'Cadena.directo' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [9/14] Replayed Hojas
+info: Hojas.lean:162:0: 'Hojas.noDigito_ok' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ Hojas.noDigito_ok._native.bv_decide.ax_1_16,
+ Hojas.noDigito_ok._native.bv_decide.ax_1_21,
+ Hojas.noDigito_ok._native.bv_decide.ax_1_26,
+ Hojas.noDigito_ok._native.bv_decide.ax_1_31,
+ Hojas.noDigito_ok._native.bv_decide.ax_1_36,
+ Hojas.noDigito_ok._native.bv_decide.ax_1_41,
+ Hojas.noDigito_ok._native.bv_decide.ax_1_46,
+ Hojas.noDigito_ok._native.bv_decide.ax_1_51]
+info: Hojas.lean:163:0: 'Hojas.ocho_ok' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ Hojas.cuatro_cabe._native.bv_decide.ax_1_5,
+ Hojas.etapa1._native.bv_decide.ax_1_5,
+ Hojas.etapa2._native.bv_decide.ax_1_5,
+ Hojas.etapa3._native.bv_decide.ax_1_11,
+ Hojas.etapa3._native.bv_decide.ax_1_6,
+ Hojas.par_cabe._native.bv_decide.ax_1_5]
+info: Hojas.lean:164:0: 'Hojas.entre255_un_canal' depends on axioms: [propext, Quot.sound]
+info: Hojas.lean:165:0: 'Hojas.entre255_ok' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ Hojas.entre255_ok._native.bv_decide.ax_1_16,
+ Hojas.entre255_ok._native.bv_decide.ax_1_21,
+ Hojas.entre255_ok._native.bv_decide.ax_1_26,
+ Hojas.entre255_ok._native.bv_decide.ax_1_31]
+Build completed successfully (14 jobs).

@@ -1,0 +1,77 @@
+== Hojas demostradas
+diferencias con la versión ingenua: 0
+8 dígitos: 2.66 ns ingenuo, 0.71 ns demostrado (3.7x)
+== Forma normal de las rondas
+p=4093  100000 rondas -> 50109 pasos en 4 tramos; errores: 0 de 20
+100000 rondas -> 50109 pasos.  directo 1.01 ms, forma normal 0.31 ms: 3.22x.  puntos distintos del entero exacto: 0 de 64
+un millon de pixeles en un nucleo: 15.8 s -> 4.9 s
+== Flujos Deflate a la vez
+flujo.z: 6.5 MB; flujo.txt: 14.8 MB
+230 bloques, 14.8 MB descomprimidos
+1 a la vez:    28.1 ms   0.53 GB/s  1.00x  mismos bytes
+2 a la vez:    23.5 ms   0.63 GB/s  1.20x  mismos bytes
+3 a la vez:    24.9 ms   0.59 GB/s  1.13x  mismos bytes
+-- abismo
+flujo.z: 67.1 MB; flujo.txt: 67.1 MB
+300 bloques, 70.4 MB descomprimidos
+1 a la vez:    29.8 ms   2.36 GB/s  1.00x  mismos bytes
+2 a la vez:    30.2 ms   2.33 GB/s  0.99x  mismos bytes
+3 a la vez:    35.0 ms   2.01 GB/s  0.85x  mismos bytes
+-- helipuerto
+flujo.z: 67.1 MB; flujo.txt: 67.1 MB
+300 bloques, 41.8 MB descomprimidos
+1 a la vez:    23.0 ms   1.81 GB/s  1.00x  mismos bytes
+2 a la vez:    18.2 ms   2.30 GB/s  1.27x  mismos bytes
+3 a la vez:    19.8 ms   2.10 GB/s  1.16x  mismos bytes
+-- malla
+flujo.z: 58.4 MB; flujo.txt: 63.0 MB
+300 bloques, 5.5 MB descomprimidos
+1 a la vez:    15.2 ms   0.36 GB/s  1.00x  mismos bytes
+2 a la vez:    11.1 ms   0.50 GB/s  1.37x  mismos bytes
+3 a la vez:    11.3 ms   0.49 GB/s  1.35x  mismos bytes
+-- gigapixel
+flujo.z: 67.1 MB; flujo.txt: 67.1 MB
+300 bloques, 24.5 MB descomprimidos
+1 a la vez:    49.8 ms   0.49 GB/s  1.00x  mismos bytes
+2 a la vez:    42.7 ms   0.57 GB/s  1.17x  mismos bytes
+3 a la vez:    43.5 ms   0.56 GB/s  1.15x  mismos bytes
+== Lector
+flujo.z: 6.5 MB; flujo.txt: 14.8 MB
+14.8 MB, 1.60 M números, 0.80 M operadores
+byte a byte             14.1 ms   1.05 GB/s  1.00x  mismos números, bit a bit
+de 8 en 8               20.3 ms   0.73 GB/s  0.69x  mismos números, bit a bit
+índice y conversión    19.2 ms   0.77 GB/s  0.73x  mismos números, bit a bit
+-- abismo
+flujo.z: 67.1 MB; flujo.txt: 67.1 MB
+67.1 MB, 5.43 M números, 4.14 M operadores
+byte a byte             48.1 ms   1.40 GB/s  1.00x  mismos números, bit a bit
+de 8 en 8               67.1 ms   1.00 GB/s  0.72x  mismos números, bit a bit
+índice y conversión    65.7 ms   1.02 GB/s  0.73x  mismos números, bit a bit
+-- helipuerto
+flujo.z: 67.1 MB; flujo.txt: 67.1 MB
+67.1 MB, 8.15 M números, 6.11 M operadores
+byte a byte             49.9 ms   1.35 GB/s  1.00x  mismos números, bit a bit
+de 8 en 8               80.4 ms   0.83 GB/s  0.62x  mismos números, bit a bit
+índice y conversión    80.9 ms   0.83 GB/s  0.62x  mismos números, bit a bit
+-- ovillo
+flujo.z: 11.1 MB; flujo.txt: 38.3 MB
+38.3 MB, 3.41 M números, 1.67 M operadores
+byte a byte             27.9 ms   1.37 GB/s  1.00x  mismos números, bit a bit
+de 8 en 8               40.9 ms   0.93 GB/s  0.68x  mismos números, bit a bit
+índice y conversión    39.4 ms   0.97 GB/s  0.71x  mismos números, bit a bit
+-- cebolla
+flujo.z: 13.9 MB; flujo.txt: 51.2 MB
+51.2 MB, 6.03 M números, 1.79 M operadores
+byte a byte             39.4 ms   1.30 GB/s  1.00x  mismos números, bit a bit
+de 8 en 8               71.7 ms   0.71 GB/s  0.55x  mismos números, bit a bit
+índice y conversión    61.5 ms   0.83 GB/s  0.64x  mismos números, bit a bit
+== Recortes encadenados
+recortes.bin: 100000 recortes circulares y el color que se pinta después de cada uno
+100000 recortes, 1 hilos: 587.4 ms
+100000 recortes, 16 hilos: 60.9 ms
+== Rondas del PDF
+1125136 operadores -> 100000 rondas mod 3739 (49948 cuadráticas) -> 49948 pasos en 6 tramos
+puntos distintos: 0 de 10
+== Árbol del PDF
+1000000 nodos; fallan la comprobación local: 0; /Count repetidos: 0
+1000000 niveles bajando en serie; distintos del acceso directo: 0

@@ -1,0 +1,16 @@
+// Descomprimir un flujo zlib o Deflate en paralelo, por trozos que se comprueban (lean/Flate.lean).
+#pragma once
+#include "comun.h"
+
+// Recibe la salida a trozos, desde cualquier hilo y en cualquier orden; `pos` dice dónde va.
+typedef void (*Destino)(void *ctx, uint64_t pos, const uint8_t *b, size_t n, int hilo);
+
+// Todo a memoria: *sal queda con `n` bytes y 64 ceros detrás; se suelta con inflar_suelta(). -1 si está mal.
+// `parcial`: si se estropea a medias, devuelve lo que haya salido hasta ahí en vez de -1.
+int64_t inflar_todo(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope);
+void inflar_suelta(uint8_t *sal, int64_t n);
+// Sin guardar la salida. Devuelve los bytes o -1.
+int64_t inflar_a(const uint8_t *z, size_t n, Destino d, void *ctx, uint64_t tope);
+// En serie, a un búfer de quien llama (para muchos flujos pequeños a la vez). Devuelve los bytes o -1 si no cabe o está mal.
+int64_t inflar_serie(const uint8_t *z, size_t n, uint8_t *sal, size_t cap);
+extern size_t INFLAR_TROZO;                              // bytes comprimidos por trozo
