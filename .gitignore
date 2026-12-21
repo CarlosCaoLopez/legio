@@ -1,0 +1,14 @@
+.lake/
+pruebas/sonda
+pruebas/hojas
+pruebas/hojas.h
+pruebas/flujos
+pruebas/flujo.z
+pruebas/flujo.txt
+pruebas/lector
+pruebas/rondas
+pruebas/*.bin
+pruebas/recortes
+pruebas/nucleo.h
+__pycache__/
+.trabajo/
