@@ -38,6 +38,7 @@ typedef struct { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *f
     VEC(fz_buffer *) bufs; VEC(pdf_obj *) objs; VEC(Fuente *) fuentes;
     VEC(struct Leido { int num; Lexico l; uint8_t *suelta; int64_t ns; }) leidos;
     VEC(struct Textura { int num, lado; uint64_t clave; pdf_obj *res; float *p; }) texturas;
+    VEC(struct Hecha { int num, w, h; Mat m; float fondo[3]; const float *p; }) mascaras;
     VEC(struct Bytes { int num; const uint8_t *p; size_t n; uint8_t *suelta; int64_t ns; }) bytes;
     VEC(struct Coste { int num; double c; }) costes;
     VEC(struct FunG { int num; Funcion *f; }) funs;
@@ -60,6 +61,7 @@ void cobertura_aparte(Motor *M, const Geo *g, int w, int h, float *cob, int x0, 
 void prepara_filas(Motor *M, Geo *g);
 // capas.c
 void prepara_pintura(Motor *M, Lista *L, Pintura *p, const int caja[4]);
+int patron_aqui(Motor *M, Lista *L, int32_t pint);       // las celdas grandes de un patrón, al final de la lista; 0 si son pequeñas
 void prepara_mascara(Motor *M, Lista *L, Mascara *m);
 // funcion.c: funciones de PDF de tipos 2, 3 y 4
 Funcion *carga_funcion(Motor *M, pdf_obj *o, int nent, int nsal);

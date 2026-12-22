@@ -178,19 +178,6 @@ static int recorte_de(Taller *T, const Lista *L, int32_t id, Zona b) {
 }
 
 // ---- mezcla: ISO 32000-1, 11.3
-static float lum(const float *c) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; }
-static void pon_lum(const float *c, float l, float *r) {
-    const float d = l - lum(c); float v[3] = {c[0] + d, c[1] + d, c[2] + d};
-    const float L = lum(v), n = fmin2(v[0], fmin2(v[1], v[2])), x = fmax2(v[0], fmax2(v[1], v[2]));
-    if (n < 0) for (int k = 0; k < 3; k++) v[k] = L + (v[k] - L) * L / (L - n);
-    if (x > 1) for (int k = 0; k < 3; k++) v[k] = L + (v[k] - L) * (1 - L) / (x - L);
-    for (int k = 0; k < 3; k++) r[k] = acota01(v[k]);
-}
-static float sat(const float *c) { return fmax2(c[0], fmax2(c[1], c[2])) - fmin2(c[0], fmin2(c[1], c[2])); }
-static void pon_sat(const float *c, float s, float *r) {
-    const float n = fmin2(c[0], fmin2(c[1], c[2])), x = fmax2(c[0], fmax2(c[1], c[2]));
-    for (int k = 0; k < 3; k++) r[k] = x > n ? (c[k] - n) * s / (x - n) : 0;
-}
 static float funde1(int m, float b, float s) {
     switch (m) {
     case M_MULTIPLY: return b * s;
@@ -207,50 +194,79 @@ static float funde1(int m, float b, float s) {
     }
     return s;
 }
-static void funde(int m, const float *b, const float *s, float *r) {
-    float t[3];
-    switch (m) {
-    case M_HUE: pon_sat(s, sat(b), t); pon_lum(t, lum(b), r); return;
-    case M_SATURATION: pon_sat(b, sat(s), t); pon_lum(t, lum(b), r); return;
-    case M_COLOR: pon_lum(s, lum(b), r); return;
-    case M_LUMINOSITY: pon_lum(b, lum(s), r); return;
+// Los modos de G en G píxeles y sin saltos dentro: lo vectoriza el compilador. d y s, premultiplicados; a, la opacidad de la forma.
+enum { G = 16 };
+#define CADA for (int i = 0; i < G; i++)
+typedef struct { float r[G], g[G], b[G]; } Tres;
+EN_LINEA void lum_de(const Tres *c, float *l) { CADA l[i] = 0.3f * c->r[i] + 0.59f * c->g[i] + 0.11f * c->b[i]; }
+EN_LINEA void pon_lum_g(const Tres *c, const float *l, Tres *r) {
+    float o[G]; lum_de(c, o);
+    CADA {
+        const float d = l[i] - o[i], x = c->r[i] + d, y = c->g[i] + d, z = c->b[i] + d, L = l[i], n = fmin2(x, fmin2(y, z)), m = fmax2(x, fmax2(y, z));
+        const float e = n < 0 ? L / (L - n) : 1, f = m > 1 ? (1 - L) / (m - L) : 1, k = e * f;   // con n < 0 y m > 1 a la vez se aplican las dos, como en serie
+        r->r[i] = acota01(L + (x - L) * k); r->g[i] = acota01(L + (y - L) * k); r->b[i] = acota01(L + (z - L) * k);
     }
-    for (int k = 0; k < 3; k++) r[k] = funde1(m, b[k], s[k]);
 }
-static void mezcla(float *d, const float *cob, int n, const float *rgb, const float *capa, float alfa, int modo) {
-    if (!modo && !capa) {
+EN_LINEA void pon_sat_g(const Tres *c, const Tres *de, Tres *r) {
+    CADA {
+        const float n = fmin2(c->r[i], fmin2(c->g[i], c->b[i])), x = fmax2(c->r[i], fmax2(c->g[i], c->b[i])), s = fmax2(de->r[i], fmax2(de->g[i], de->b[i])) - fmin2(de->r[i], fmin2(de->g[i], de->b[i])), k = x > n ? s / (x - n) : 0;
+        r->r[i] = (c->r[i] - n) * k; r->g[i] = (c->g[i] - n) * k; r->b[i] = (c->b[i] - n) * k;
+    }
+}
+static void mezcla_modo(float *restrict d, const float *restrict cob, int n, const float *rgb, const float *restrict capa, float alfa, int modo) {
+    for (int x = 0; x < n; x += G) {
+        const int m = n - x < G ? n - x : G; float a[G], ab[G]; Tres s, b, f; float al = 0;
+        CADA a[i] = 0;
+        for (int i = 0; i < m; i++) { a[i] = cob[x + i] * alfa * (capa ? capa[4 * (x + i) + 3] : 1); al = fmax2(al, a[i]); }
+        if (!(al > 0)) continue;
+        if (capa) { CADA { const int j = x + (i < m ? i : 0); const float ca = capa[4 * j + 3], q = ca > 0 ? 1 / ca : 0; s.r[i] = acota01(capa[4 * j] * q); s.g[i] = acota01(capa[4 * j + 1] * q); s.b[i] = acota01(capa[4 * j + 2] * q); } }
+        else CADA { s.r[i] = rgb[0]; s.g[i] = rgb[1]; s.b[i] = rgb[2]; }
+        CADA { const int j = x + (i < m ? i : 0); const float t = d[4 * j + 3], q = t > 0 ? 1 / t : 0; ab[i] = t; b.r[i] = acota01(d[4 * j] * q); b.g[i] = acota01(d[4 * j + 1] * q); b.b[i] = acota01(d[4 * j + 2] * q); }
+        float l[G]; Tres t;
+        #define CANAL(e) CADA { { const float B = b.r[i], S = s.r[i]; f.r[i] = (e); } { const float B = b.g[i], S = s.g[i]; f.g[i] = (e); } { const float B = b.b[i], S = s.b[i]; f.b[i] = (e); } } break
+        switch (modo) {
+        case M_MULTIPLY: CANAL(B * S);
+        case M_SCREEN: CANAL(B + S - B * S);
+        case M_DIFFERENCE: CANAL(fabsf(B - S));
+        case M_EXCLUSION: CANAL(B + S - 2 * B * S);
+        case M_DARKEN: CANAL(fmin2(B, S));
+        case M_LIGHTEN: CANAL(fmax2(B, S));
+        case M_OVERLAY: CANAL(B <= 0.5f ? 2 * B * S : 1 - 2 * (1 - B) * (1 - S));
+        case M_HARD: CANAL(S <= 0.5f ? 2 * B * S : 1 - 2 * (1 - B) * (1 - S));
+        case M_HUE: pon_sat_g(&s, &b, &t); lum_de(&b, l); pon_lum_g(&t, l, &f); break;
+        case M_SATURATION: pon_sat_g(&b, &s, &t); lum_de(&b, l); pon_lum_g(&t, l, &f); break;
+        case M_COLOR: lum_de(&b, l); pon_lum_g(&s, l, &f); break;
+        case M_LUMINOSITY: lum_de(&s, l); pon_lum_g(&b, l, &f); break;
+        default: for (int i = 0; i < G; i++) { f.r[i] = funde1(modo, b.r[i], s.r[i]); f.g[i] = funde1(modo, b.g[i], s.g[i]); f.b[i] = funde1(modo, b.b[i], s.b[i]); }
+        }
+        for (int i = 0; i < m; i++) {
+            float *q = d + 4 * (x + i); const float u = a[i], v = u * (1 - ab[i]), w = u * ab[i];
+            q[0] = (1 - u) * q[0] + v * s.r[i] + w * f.r[i]; q[1] = (1 - u) * q[1] + v * s.g[i] + w * f.g[i]; q[2] = (1 - u) * q[2] + v * s.b[i] + w * f.b[i]; q[3] = ab[i] + u - ab[i] * u;
+        }
+    }
+}
+static void mezcla(float *restrict d, const float *restrict cob, int n, const float *rgb, const float *restrict capa, float alfa, int modo) {
+    if (modo) { mezcla_modo(d, cob, n, rgb, capa, alfa, modo); return; }
+    if (!capa) {
         const float r = rgb[0], g = rgb[1], b = rgb[2];
         for (int x = 0; x < n; x++) { const float a = cob[x] * alfa, t = 1 - a; d[4 * x] = d[4 * x] * t + r * a; d[4 * x + 1] = d[4 * x + 1] * t + g * a; d[4 * x + 2] = d[4 * x + 2] * t + b * a; d[4 * x + 3] = d[4 * x + 3] * t + a; }
         return;
     }
-    if (!modo) {
-        for (int x = 0; x < n; x++) { const float c = cob[x] * alfa, t = 1 - c * capa[4 * x + 3]; for (int k = 0; k < 4; k++) d[4 * x + k] = d[4 * x + k] * t + capa[4 * x + k] * c; }
-        return;
-    }
-    for (int x = 0; x < n; x++, d += 4) {
-        float s[3], a = cob[x] * alfa;
-        if (capa) { const float ca = capa[4 * x + 3]; if (!(ca > 0)) continue; for (int k = 0; k < 3; k++) s[k] = acota01(capa[4 * x + k] / ca); a *= ca; } else memcpy(s, rgb, 12);
-        if (!(a > 0)) continue;
-        const float ab = d[3]; float b[3], f[3];
-        for (int k = 0; k < 3; k++) b[k] = ab > 0 ? acota01(d[k] / ab) : 0;
-        funde(modo, b, s, f);
-        for (int k = 0; k < 3; k++) d[k] = (1 - a) * d[k] + a * (1 - ab) * s[k] + a * ab * f[k];
-        d[3] = ab + a - ab * a;
-    }
+    for (int x = 0; x < n; x++) { const float c = cob[x] * alfa, t = 1 - c * capa[4 * x + 3]; for (int k = 0; k < 4; k++) d[4 * x + k] = d[4 * x + k] * t + capa[4 * x + k] * c; }
 }
 
 // ---- bandas
-typedef struct { Motor *M; Lista *L; float *lz; uint8_t *rgb; int papel; int nb, nt; size_t por; uint32_t *n, *corte, *idx; size_t *ini; Taller *t; } Obra;
+typedef struct { Motor *M; Lista *L; float *lz; uint8_t *rgb; int papel; int nb, nt, alto; size_t por; uint32_t *n, *corte, *idx; size_t *ini; Taller *t; } Obra;
 static int opaco(const Dib *d) { return d->alfa >= 1 && !d->modo && d->masc < 0 && d->pint < 0 && d->clip < 0; }
 static void cuenta(void *v, int i, int hilo) {
     Obra *o = v; Lista *L = o->L; (void)hilo; uint32_t *n = o->n + (size_t)i * (size_t)o->nb, *c = o->corte + (size_t)i * (size_t)o->nb;
     for (size_t j = (size_t)i * o->por, e = j + o->por < L->d.n ? j + o->por : L->d.n; j < e; j++) {
         const Dib *d = &L->d.v[j]; const Geo *g = &L->g.v[d->geo]; const Zona z = zona_de(g, L->w, L->h); if (vacia(z)) continue;
-        for (int b = z.y0 / ALTO; b <= (z.y1 - 1) / ALTO; b++) n[b]++;
+        for (int b = z.y0 / o->alto; b <= (z.y1 - 1) / o->alto; b++) n[b]++;
         if (g->factor >= 1 && (g->tipo == G_TODO || (g->tipo == G_CAJAS && g->n == 1)) && opaco(d)) {
             float y0 = 0, y1 = (float)L->h;
             if (g->tipo == G_CAJAS) { const Caja *k = g->v; if (k->x0 > 0 || k->x1 < (float)L->w || k->dens < 1) continue; y0 = k->y0; y1 = k->y1; }
-            for (int b = z.y0 / ALTO; b <= (z.y1 - 1) / ALTO; b++) if (y0 <= (float)(b * ALTO) && y1 >= (float)imin(L->h, b * ALTO + ALTO)) c[b] = (uint32_t)j + 1;
+            for (int b = z.y0 / o->alto; b <= (z.y1 - 1) / o->alto; b++) if (y0 <= (float)(b * o->alto) && y1 >= (float)imin(L->h, b * o->alto + o->alto)) c[b] = (uint32_t)j + 1;
         }
     }
 }
@@ -258,7 +274,7 @@ static void apunta(void *v, int i, int hilo) {
     Obra *o = v; Lista *L = o->L; (void)hilo; size_t *p = o->ini + (size_t)i * (size_t)o->nb;
     for (size_t j = (size_t)i * o->por, e = j + o->por < L->d.n ? j + o->por : L->d.n; j < e; j++) {
         const Zona z = zona_de(&L->g.v[L->d.v[j].geo], L->w, L->h); if (vacia(z)) continue;
-        for (int b = z.y0 / ALTO; b <= (z.y1 - 1) / ALTO; b++) o->idx[p[b]++] = (uint32_t)j;
+        for (int b = z.y0 / o->alto; b <= (z.y1 - 1) / o->alto; b++) o->idx[p[b]++] = (uint32_t)j;
     }
 }
 // Piezas seguidas del mismo color y con el mismo recorte. Mezclarlas de una en una deja ver el fondo en las juntas (a + b - ab); si en el
@@ -287,7 +303,7 @@ static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t
     return k;
 }
 static void banda(void *v, int b, int hilo) {
-    Obra *o = v; Lista *L = o->L; Taller *T = &o->t[hilo]; const int w = L->w; const Zona B = {0, b * ALTO, w, imin(L->h, b * ALTO + ALTO)};
+    Obra *o = v; Lista *L = o->L; Taller *T = &o->t[hilo]; const int w = L->w; const Zona B = {0, b * o->alto, w, imin(L->h, b * o->alto + o->alto)};
     float *lz = o->rgb ? T->bl : o->lz + (size_t)B.y0 * (size_t)w * 4;   // la página no se guarda entera en coma flotante: cada banda, en la suya
     if (o->rgb) { const size_t n = (size_t)(B.y1 - B.y0) * (size_t)w * 4; if (o->papel) for (size_t i = 0; i < n; i++) lz[i] = 1; else memset(lz, 0, n * 4); }
     uint32_t desde = 0; T->banda = b; for (int i = 0; i < CACHE; i++) { T->rec[i].id = -1; T->rec[i].uso = 0; }
@@ -336,8 +352,11 @@ void cobertura_aparte(Motor *M, const Geo *g, int w, int h, float *cob, int x0, 
     for (int i = 0; i < hilos_cuantos(); i++) free(a.t[i].cr);
 }
 // Lo que de verdad se ve de un polígono pequeño en la zona: la caja de un giro grande toca el lienzo aunque el polígono no lo haga.
-static Zona visible(const Geo *g, Zona z) {
-    if (vacia(z) || g->n > 64 || (g->tipo != G_AREA && g->tipo != G_NOCERO && g->tipo != G_PARIMPAR)) return z;
+// `llena` sale 1 si la pieza tapa toda la zona sin que se vea ningún borde.
+static Zona visible(const Geo *g, Zona z, int *llena) {
+    *llena = g->tipo == G_TODO && g->factor >= 1; if (vacia(z)) return z;
+    if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = g->v; *llena = g->factor >= 1 && c->dens >= 1 && c->x0 <= (float)z.x0 && c->y0 <= (float)z.y0 && c->x1 >= (float)z.x1 && c->y1 >= (float)z.y1; return z; }
+    if ( g->n > 64 || (g->tipo != G_AREA && g->tipo != G_NOCERO && g->tipo != G_PARIMPAR)) return z;
     const float X0 = (float)z.x0, Y0 = (float)z.y0, X1 = (float)z.x1, Y1 = (float)z.y1; float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f; int vu[4] = {0}, pares[4] = {0};
     for (size_t i = 0; i < g->n; i++) {
         const Seg s = ((const Seg *)g->v)[i]; double a = 0, b = 1; const double dx = (double)s.x1 - s.x0, dy = (double)s.y1 - s.y0, p[4] = {-dx, dx, -dy, dy}, q[4] = {(double)s.x0 - X0, (double)X1 - s.x0, (double)s.y0 - Y0, (double)Y1 - s.y0}; int fuera = 0;
@@ -345,18 +364,42 @@ static Zona visible(const Geo *g, Zona z) {
         if (!fuera && a <= b) for (int k = 0; k < 2; k++) { const double t = k ? b : a; const float x = (float)(s.x0 + dx * t), y = (float)(s.y0 + dy * t); x0 = fmin2(x0, x); x1 = fmax2(x1, x); y0 = fmin2(y0, y); y1 = fmax2(y1, y); }
         for (int k = 0; k < 4; k++) { const double cx = k & 1 ? X1 : X0, cy = k & 2 ? Y1 : Y0; if ((s.y0 <= cy) != (s.y1 <= cy) && s.x0 + dx * (cy - s.y0) / dy < cx) { vu[k] += s.y1 > s.y0 ? 1 : -1; pares[k] ^= 1; } }
     }
-    for (int k = 0; k < 4; k++) if (g->tipo == G_PARIMPAR ? pares[k] : vu[k]) return z;   // una esquina dentro: la zona entera
+    for (int k = 0; k < 4; k++) if (g->tipo == G_PARIMPAR ? pares[k] : vu[k]) { *llena = x0 > x1 && g->factor >= 1; return z; }   // una esquina dentro: la zona entera
     if (x0 > x1) return (Zona){0, 0, 0, 0};
     return corta(z, (Zona){entero(floor(x0 - 1e-3), 0, z.x1), entero(floor(y0 - 1e-3), 0, z.y1), entero(ceil(x1 + 1e-3), 0, z.x1), entero(ceil(y1 + 1e-3), 0, z.y1)});
 }
-static Zona visible_con_recortes(const Lista *L, const Dib *d) {
-    Zona z = visible(&L->g.v[d->geo], zona_de(&L->g.v[d->geo], L->w, L->h)); int k = 0;
-    for (int32_t c = d->clip; c >= 0 && k < 16 && !vacia(z); c = L->c.v[c].padre, k++) z = corta(z, visible(&L->c.v[c].g, zona_de(&L->c.v[c].g, L->w, L->h)));
+static Zona visible_con_recortes(const Lista *L, const Dib *d, int *llena) {
+    Zona z = visible(&L->g.v[d->geo], zona_de(&L->g.v[d->geo], L->w, L->h), llena); int k = 0; *llena &= z.x0 == 0 && z.y0 == 0 && z.x1 == L->w && z.y1 == L->h;
+    for (int32_t c = d->clip; c >= 0 && !vacia(z); c = L->c.v[c].padre) { int ll; if (++k > 16) { *llena = 0; break; } z = corta(z, visible(&L->c.v[c].g, zona_de(&L->c.v[c].g, L->w, L->h), &ll)); *llena &= ll; }
+    *llena &= z.x0 == 0 && z.y0 == 0 && z.x1 == L->w && z.y1 == L->h;
     return z;
+}
+// Antes de preparar nada: fuera lo que no se ve; lo que tapa el lienzo entero sin borde a la vista se dice así, y con ello lo opaco borra
+// todo lo anterior (Oclusion.salta_tapado). Un patrón de celdas grandes en ese caso no necesita capa: sus celdas se dibujan aquí mismo.
+static void poda(Motor *M, Lista *L) {
+    if (L->d.n > 20000) return;
+    VEC(Dib) sal = {0}; VEC(struct { Dib *v; size_t i, n; }) pila = {0}; uint32_t todo = UINT32_MAX;
+    EMPUJA(&M->M, pila).v = L->d.v; pila.v[0].i = 0; pila.v[0].n = L->d.n;
+    while (pila.n) {
+        const size_t t = pila.n - 1; if (pila.v[t].i == pila.v[t].n) { pila.n--; continue; }
+        Dib d = pila.v[t].v[pila.v[t].i++]; int ll; const Zona z = L->g.v[d.geo].tipo == G_PUNTOS ? (Zona){0, 0, 1, 1} : visible_con_recortes(L, &d, &ll); if (L->g.v[d.geo].tipo == G_PUNTOS) ll = 0;
+        if (vacia(z)) continue;
+        if (ll) {
+            if (todo == UINT32_MAX) { todo = (uint32_t)L->g.n; EMPUJA(&M->M, L->g) = (Geo){.tipo = G_TODO, .factor = 1}; }
+            d.geo = todo; d.clip = -1;
+            if (opaco(&d)) sal.n = 0;
+            if (d.pint >= 0 && d.alfa >= 1 && !d.modo && d.masc < 0 && L->p.v[d.pint].tipo == P_PATRON && pila.n < 60) {
+                const size_t n0 = L->d.n; if (patron_aqui(M, L, d.pint)) { const size_t k = L->d.n - n0; Dib *q = pide(&M->M, k * sizeof *q + 8); if (k) memcpy(q, L->d.v + n0, k * sizeof *q); L->d.n = n0; EMPUJA(&M->M, pila).v = q; pila.v[pila.n - 1].i = 0; pila.v[pila.n - 1].n = k; continue; }
+            }
+        }
+        EMPUJA(&M->M, sal) = d;
+    }
+    L->d.v = sal.v; L->d.n = sal.n; L->d.cap = sal.cap;
 }
 static void pinta_en(Motor *M, Lista *L, float *lz, uint8_t *rgb, int papel) {
     if (!L->d.n && !rgb) return;
     if (M->rutas & R_RECORTES) ruta_recortes(M, L);
+    poda(M, L);
     // lo que cada pintura tiene que cubrir
     int (*c)[4] = pide(&M->M, (L->p.n + 1) * sizeof *c);
     for (size_t i = 0; i < L->p.n; i++) { c[i][0] = L->w; c[i][1] = L->h; c[i][2] = c[i][3] = 0; }
@@ -370,11 +413,12 @@ static void pinta_en(Motor *M, Lista *L, float *lz, uint8_t *rgb, int papel) {
             if (ruta_agujas(M, g, L->w, L->h, cob, z.x0, z.y0, w, h)) { g->tipo = G_COB; g->cob = cob; g->cw = w; g->x0 = (float)z.x0; g->y0 = (float)z.y0; g->x1 = (float)z.x1; g->y1 = (float)z.y1; }
         }
         if (d->masc >= 0) um[d->masc] = 1;
-        if (d->pint >= 0) { const Zona z = visible_con_recortes(L, d); int *k = c[d->pint]; if (vacia(z)) continue; k[0] = imin(k[0], z.x0); k[1] = imin(k[1], z.y0); k[2] = imax(k[2], z.x1); k[3] = imax(k[3], z.y1); }
+        if (d->pint >= 0) { int ll; const Zona z = visible_con_recortes(L, d, &ll); int *k = c[d->pint]; if (vacia(z)) continue; k[0] = imin(k[0], z.x0); k[1] = imin(k[1], z.y0); k[2] = imax(k[2], z.x1); k[3] = imax(k[3], z.y1); }
     }
     for (size_t i = 0; i < L->p.n; i++) if (c[i][0] < c[i][2] && c[i][1] < c[i][3]) prepara_pintura(M, L, &L->p.v[i], c[i]);
     for (size_t i = 0; i < L->m.n; i++) if (um[i]) prepara_mascara(M, L, &L->m.v[i]);
-    Obra o = {.M = M, .L = L, .lz = lz, .rgb = rgb, .papel = papel, .nb = (L->h + ALTO - 1) / ALTO};
+    int alto = ALTO; while (alto > 4 && (size_t)alto * (size_t)L->w * 16 > 200000) alto /= 2;   // que la banda quepa en la caché de su núcleo: medidas/bandas.md
+    Obra o = {.M = M, .L = L, .lz = lz, .rgb = rgb, .papel = papel, .alto = alto, .nb = (L->h + alto - 1) / alto};
     o.nt = L->d.n < 20000 ? 1 : hilos_cuantos() * 4; o.por = (L->d.n + (size_t)o.nt - 1) / (size_t)o.nt;
     const size_t nn = (size_t)o.nt * (size_t)o.nb;
     o.n = pide0(&M->M, nn * 4); o.corte = pide0(&M->M, nn * 4); o.ini = pide(&M->M, nn * 8);

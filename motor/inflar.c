@@ -318,6 +318,9 @@ int64_t inflar_todo(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope) {
     const size_t cab = reserva(max);
     uint8_t *m = mmap(NULL, cab, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (m == MAP_FAILED) return -1;
+#ifdef MADV_HUGEPAGE
+    if (n >= 1u << 20) madvise(m, cab, MADV_HUGEPAGE);
+#endif
     const int64_t r = n < 2 * INFLAR_TROZO || hilos_cuantos() == 1 ? inflar_serie(z, n, m, (size_t)max) : obra(z, n, m, NULL, NULL, max);
     if (r < 0) { munmap(m, cab); return -1; }
     const size_t util = reserva((uint64_t)r);

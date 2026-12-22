@@ -7,7 +7,7 @@ static pdf_obj *da(Motor *M, pdf_obj *d, const char *k) { return pdf_dict_gets(M
 static Capa capa(Motor *M, const int c[4]) { Capa r = {c[0], c[1], c[2] - c[0], c[3] - c[1], NULL}; if ((int64_t)r.w * r.h > 400000000) FALLA("capa enorme"); r.p = pide0(&M->M, (size_t)r.w * (size_t)r.h * 16); return r; }
 
 // ---- sombreados
-typedef struct { const Funcion *f; Mat inv; Capa *c; int tipo, gris, ss; double d[4], co[6]; int ext[2]; float lut[1025][3]; } Som;
+typedef struct { const Funcion *f; Mat inv; Capa *c; int tipo, gris, ss, liso; double d[4], co[6]; int ext[2]; float lut[1025][3]; } Som;
 static int axial(const Som *S, double x, double y, double *t) {
     const double dx = S->co[2] - S->co[0], dy = S->co[3] - S->co[1], q = dx * dx + dy * dy; if (!(q > 0)) return 0;
     double s = ((x - S->co[0]) * dx + (y - S->co[1]) * dy) / q;
@@ -37,6 +37,15 @@ static void fila_sombra(void *v, int i, int hilo) {
         for (int k = 0; k < n; k++) if (x[k] >= S->d[0] && x[k] <= S->d[1] && y[k] >= S->d[2] && y[k] <= S->d[3]) { float *z = d + k / (ss * ss) * 4; for (int j = 0; j < 3; j++) z[j] += q * acota01(s[k * nc + (S->gris ? 0 : j)]); z[3] += q; }
         free(x); free(s); return;
     }
+    if (S->liso) {                                        // sin bordes y con una función suave: el centro del píxel basta, y sin saltos
+        const Mat a = S->inv; const double yy = c->y0 + i + 0.5, *q = S->co; const float (*lut)[3] = (const float (*)[3])S->lut;
+        for (int k = 0; k < w; k++) {
+            const double xx = c->x0 + k + 0.5, x = a.a * xx + a.c * yy + a.e, y = a.b * xx + a.d * yy + a.f; double t;
+            if (S->tipo == 2) { const double ex = q[2] - q[0], ey = q[3] - q[1]; t = ((x - q[0]) * ex + (y - q[1]) * ey) / (ex * ex + ey * ey); } else t = (sqrt((x - q[0]) * (x - q[0]) + (y - q[1]) * (y - q[1])) - q[2]) / (q[5] - q[2]);
+            const float *z = lut[entero(t * 1024 + 0.5, 0, 1024)]; d[4 * k] = z[0]; d[4 * k + 1] = z[1]; d[4 * k + 2] = z[2]; d[4 * k + 3] = 1;
+        }
+        return;
+    }
     for (int k = 0; k < w; k++) for (int m = 0; m < 4; m++) {
         double x = 0, y = 0, t = 0; aplica(&S->inv, c->x0 + k + (m & 1 ? 0.75 : 0.25), c->y0 + i + (m & 2 ? 0.75 : 0.25), &x, &y);
         if (!(S->tipo == 2 ? axial(S, x, y, &t) : radial(S, x, y, &t))) continue;
@@ -64,6 +73,7 @@ static void sombra(Motor *M, Pintura *p) {
         for (int i = 0; i <= 1024; i++) { const double x = t0 + (t1 - t0) * i / 1024; float s[4]; evalua(S->f, 1, &x, NULL, s); for (int j = 0; j < 3; j++) S->lut[i][j] = acota01(s[S->gris ? 0 : j]); }
     } else FALLA("sombreado que dibuja la reserva");
     if (!inversa(m, &S->inv)) FALLA("sombreado: matriz sin inversa");
+    S->liso = S->tipo != 1 && S->ext[0] && S->ext[1] && S->f->tipo == 2 && (S->tipo == 2 ? S->co[0] != S->co[2] || S->co[1] != S->co[3] : S->co[0] == S->co[3] && S->co[1] == S->co[4] && S->co[2] != S->co[5]);
     reparte(p->capa.h, fila_sombra, S);
 }
 
@@ -124,13 +134,15 @@ static void grupo(Motor *M, Pintura *p) {
     const Mat m = p->m; double r[4]; caja4(M, da(M, p->obj, "BBox"), r);
     const double lx = hypot(m.a, m.b) * (r[2] - r[0]), ly = hypot(m.c, m.d) * (r[3] - r[1]), lado = dmax(lx, ly); const int num = pdf_to_num(M->ctx, p->obj);
     if ((M->rutas & R_TEXTURAS) && num && lado <= 300 && coste(M, p->obj, 0) > 3000) {
-        // Muy repetido y pequeño: se guarda ya dibujado. En la página, con 4 texeles o más por píxel; dentro de otra textura, con 1 o más.
-        const double pide_ = lado * (p->nivel ? 1 : 4); int n = 64; while (n < pide_ && n < 2048) n *= 2;
+        // Muy repetido y pequeño: se guarda ya dibujado. En la página, con más de 3 texeles por píxel; dentro de otra textura, con uno
+        // (el 0,99 es para que una de 256 justos no pase a 512 por el redondeo: muestrear dos veces emborrona. medidas/texturas.md).
+        const double pide_ = lado * (p->nivel ? 0.99 : 3.4); int n = 64; while (n < pide_ && n < 2048) n *= 2;
         const float *t = NULL; const uint64_t clave = clave_gs(p->gs);
         for (size_t i = 0; i < M->texturas.n; i++) { const struct Textura *x = &M->texturas.v[i]; if (x->num == num && x->clave == clave && x->res == p->res && (x->lado == n || (x->lado > n && x->lado <= 4 * n))) { t = x->p; n = x->lado; break; } }
-        if (!t) {
+        const double t0 = ahora_s(); if (!t) {
             float *q = con_mips(M, n); const Mat a = {n / (r[2] - r[0]), 0, 0, n / (r[3] - r[1]), -r[0] * n / (r[2] - r[0]), -r[1] * n / (r[3] - r[1])};
             dibuja_forma(M, p->obj, p->res, p->gs, a, n, n, q, p->nivel + 1); haz_mips(q, n);
+            cronica("textura de grupo %d: lado %.1f px, %d texeles, nivel %d, capa %d x %d: %.1f ms", num, lado, n, p->nivel, p->capa.w, p->capa.h, (ahora_s() - t0) * 1e3);
             const size_t i = M->texturas.n; (void)EMPUJA(&M->M, M->texturas); M->texturas.v[i] = (struct Textura){.num = num, .lado = n, .clave = clave, .res = p->res, .p = q}; t = q;
         }
         Mat inv; if (!inversa(por((Mat){r[2] - r[0], 0, 0, r[3] - r[1], r[0], r[1]}, m), &inv)) return;
@@ -141,10 +153,23 @@ static void grupo(Motor *M, Pintura *p) {
 }
 
 // ---- patrones de mosaico
-static void patron(Motor *M, Pintura *p) {
+static void celdas(Motor *M, Lista *L, pdf_obj *o, pdf_obj *res, Mat a, const double r[4], const double q[4], double dx, double dy, int justa) {
+    const Lexico *l = contenido_de(M, o);
+    for (double j = q[2]; j <= q[3]; j++) for (double i = q[0]; i <= q[1]; i++) {
+        const Mat t = por((Mat){1, 0, 0, 1, i * dx, j * dy}, a); double u0 = 1e300, v0 = 1e300, u1 = -1e300, v1 = -1e300; int32_t clip = -1;
+        for (int k = 0; k < 4; k++) { double x, y; aplica(&t, r[k & 1 ? 2 : 0], r[k & 2 ? 3 : 1], &x, &y); u0 = dmin(u0, x); v0 = dmin(v0, y); u1 = dmax(u1, x); v1 = dmax(v1, y); }
+        if (u1 <= 0 || v1 <= 0 || u0 >= L->w || v0 >= L->h) continue;
+        if (M->gasto > 4e8) FALLA("demasiado trabajo");
+        if (!justa) recorta_caja(M, L, &clip, t, r); else recorta_junto(M, L, &clip, t, r);
+        interpreta(M, L, l, res, t, NULL, clip);
+    }
+}
+static int patron_(Motor *M, Pintura *p, Lista *aqui);
+int patron_aqui(Motor *M, Lista *L, int32_t pint) { Pintura p = L->p.v[pint]; p.capa = (Capa){0, 0, L->w, L->h, NULL}; return patron_(M, &p, L); }
+static void patron(Motor *M, Pintura *p) { patron_(M, p, NULL); }
+static int patron_(Motor *M, Pintura *p, Lista *aqui) {
     pdf_obj *o = p->obj, *res = da(M, o, "Resources"); double r[4]; caja4(M, da(M, o, "BBox"), r); Mat m = p->m, inv; const int num = pdf_to_num(M->ctx, o);
     const double dx = fabs(num_de(M, da(M, o, "XStep"))), dy = fabs(num_de(M, da(M, o, "YStep"))); if (!(dx > 0) || !(dy > 0) || !inversa(m, &inv)) FALLA("patrón degenerado");
-    if (++M->prof > 60) FALLA("demasiada profundidad");
     const double lx = hypot(m.a, m.b) * dx, ly = hypot(m.c, m.d) * dy; Capa *c = &p->capa; const double e = 1e-9;
     double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
     for (int k = 0; k < 4; k++) { double x, y; aplica(&inv, c->x0 + (k & 1 ? c->w : 0), c->y0 + (k & 2 ? c->h : 0), &x, &y); x0 = dmin(x0, x); y0 = dmin(y0, y); x1 = dmax(x1, x); y1 = dmax(y1, y); }
@@ -152,20 +177,16 @@ static void patron(Motor *M, Pintura *p) {
     const int justa = fabs(r[2] - r[0] - dx) < 1e-6 * dx && fabs(r[3] - r[1] - dy) < 1e-6 * dy;
     if (!(justa && (M->rutas & R_TEXTURAS) && num && dmax(lx, ly) < 40)) {
         // Celdas grandes: cada una, sus órdenes en su sitio.
+        if (aqui) { if (!(cuantas <= 64)) return 0; celdas(M, aqui, o, res, m, r, (double[4]){i0, i1, j0, j1}, dx, dy, justa); return 1; }
+        if (++M->prof > 60) FALLA("demasiada profundidad");
         if (!(cuantas <= 40000)) FALLA("demasiadas celdas de patrón");
-        const Lexico *l = contenido_de(M, o); Lista L = {.w = c->w, .h = c->h, .nivel = p->nivel}; const Mat a = por(m, (Mat){1, 0, 0, 1, -c->x0, -c->y0});
-        for (double j = j0; j <= j1; j++) for (double i = i0; i <= i1; i++) {
-            const Mat t = por((Mat){1, 0, 0, 1, i * dx, j * dy}, a); double u0 = 1e300, v0 = 1e300, u1 = -1e300, v1 = -1e300; int32_t clip = -1;
-            for (int k = 0; k < 4; k++) { double x, y; aplica(&t, r[k & 1 ? 2 : 0], r[k & 2 ? 3 : 1], &x, &y); u0 = dmin(u0, x); v0 = dmin(v0, y); u1 = dmax(u1, x); v1 = dmax(v1, y); }
-            if (u1 <= 0 || v1 <= 0 || u0 >= c->w || v0 >= c->h) continue;
-            if (M->gasto > 4e8) FALLA("demasiado trabajo");
-            if (!justa) recorta_caja(M, &L, &clip, t, r); else recorta_junto(M, &L, &clip, t, r);
-            interpreta(M, &L, l, res, t, NULL, clip);
-        }
+        Lista L = {.w = c->w, .h = c->h, .nivel = p->nivel}; celdas(M, &L, o, res, por(m, (Mat){1, 0, 0, 1, -c->x0, -c->y0}), r, (double[4]){i0, i1, j0, j1}, dx, dy, justa);
         cronica("patrón %d: celda %.1f x %.1f px, %.0f celdas, capa %d x %d, %zu dibujos", num, lx, ly, cuantas, c->w, c->h, L.d.n);
         pinta(M, &L, c->p); M->prof--;
-        return;
+        return 1;
     }
+    if (aqui) return 0;
+    if (++M->prof > 60) FALLA("demasiada profundidad");
     // Celdas pequeñas: una sola, guardada con cuatro texeles o más por píxel, y se repite. De abajo arriba en los patrones anidados.
     const double pide_ = dmax(lx, ly) * (p->nivel ? 2 : 4); int n = 16; while (n < pide_) n *= 2;
     const float *t = NULL; for (size_t i = 0; i < M->texturas.n; i++) if (M->texturas.v[i].num == num && M->texturas.v[i].lado == n && !M->texturas.v[i].res) { t = M->texturas.v[i].p; break; }
@@ -176,7 +197,7 @@ static void patron(Motor *M, Pintura *p) {
     }
     Mat iv; if (!inversa(por((Mat){dx, 0, 0, dy, r[0], r[1]}, m), &iv)) FALLA("patrón degenerado");
     Mue S = {.t = elige(t, n, pide_), .inv = iv, .c = c, .ss = p->nivel ? 2 : 4, .repite = 1}; reparte(c->h, fila_mue, &S);
-    M->prof--;
+    M->prof--; return 1;
 }
 
 void prepara_pintura(Motor *M, Lista *L, Pintura *p, const int c[4]) {
@@ -187,7 +208,11 @@ void prepara_pintura(Motor *M, Lista *L, Pintura *p, const int c[4]) {
 void prepara_mascara(Motor *M, Lista *L, Mascara *m) {
     fz_context *ctx = M->ctx; pdf_obj *g = da(M, m->grupo, "Group"), *cs = da(M, g, "CS"); const size_t n = (size_t)L->w * (size_t)L->h;
     if (cs && !pdf_name_eq(ctx, cs, PDF_NAME(DeviceRGB)) && !pdf_name_eq(ctx, cs, PDF_NAME(DeviceGray))) FALLA("máscara: espacio de color");
+    // La misma máscara, en el mismo sitio y del mismo tamaño, no se calcula dos veces.
+    const int num = pdf_to_num(ctx, m->grupo);
+    for (size_t i = 0; num && i < M->mascaras.n; i++) { const struct Hecha *q = &M->mascaras.v[i]; if (q->num == num && q->w == L->w && q->h == L->h && !memcmp(&q->m, &m->m, sizeof(Mat)) && !memcmp(q->fondo, m->fondo, 12)) { m->p = (float *)q->p; return; } }
     float *p = pide0(&M->M, n * 16); m->p = pide(&M->M, n * 4 + 4);
     dibuja_forma(M, m->grupo, da(M, m->grupo, "Resources"), NULL, por(matriz_de(M, da(M, m->grupo, "Matrix")), m->m), L->w, L->h, p, L->nivel);
     for (size_t i = 0; i < n; i++) { const float t = 1 - p[4 * i + 3]; m->p[i] = acota01(0.3f * (p[4 * i] + t * m->fondo[0]) + 0.59f * (p[4 * i + 1] + t * m->fondo[1]) + 0.11f * (p[4 * i + 2] + t * m->fondo[2])); }
+    if (num) { const size_t i = M->mascaras.n; (void)EMPUJA(&M->M, M->mascaras); M->mascaras.v[i] = (struct Hecha){.num = num, .w = L->w, .h = L->h, .m = m->m, .fondo = {m->fondo[0], m->fondo[1], m->fondo[2]}, .p = m->p}; }
 }

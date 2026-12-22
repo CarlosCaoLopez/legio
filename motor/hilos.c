@@ -84,6 +84,9 @@ static Bloque *bloque(Memoria *m, size_t n) {
     if (mejor) { Bloque *b = *mejor; *mejor = b->sig; en_libres -= b->n; b->usado = 1; b->sig = m->lista; m->lista = b; m->total += b->n; return b; }
     Bloque *b = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (b == MAP_FAILED) falla(m, "no hay memoria");
+#ifdef MADV_HUGEPAGE
+    if (n >= 16u << 20) madvise(b, n, MADV_HUGEPAGE);    // en Linux, estrenar páginas de 4 KB desde 16 hilos es lo que más pesa
+#endif
     b->n = n; b->sig = m->lista; m->lista = b; m->total += n;
     return b;
 }
