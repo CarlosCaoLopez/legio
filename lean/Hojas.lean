@@ -9,7 +9,7 @@ import Std.Tactic.BVDecide
   `ocho_ok`       8 dígitos ASCII → su valor, con 3 productos y sin saltos.
   `entre255_ok`   4 canales de 16 bits a la vez: x/255 redondeado, exacto y sin dividir (mezcla de colores).
 
-  Uso:  lake exe hojas     (escribe hojas.h; pruebas/hojas.c lo compara con la versión ingenua)
+  Lo escribe Emisor.lean en gen/hojas.h (pruebas/hojas.c lo compara con la versión ingenua)
   `bv_decide` pasa el problema a un resolutor SAT y comprueba su certificado con código compilado de Lean: por eso
   `#print axioms` enseña un axioma `…_native…`. Es la única pieza del kit que confía en el compilador de Lean.
 -/
@@ -149,15 +149,13 @@ theorem todas_validas : noDigito.valida = true ∧ ocho.valida = true ∧ entre2
 def funcion (nombre doc : String) (e : E) : String :=
   s!"/* {doc} */\nstatic inline uint64_t {nombre}(uint64_t v) \{\n    return {e.c};\n}\n\n"
 
-end Hojas
-
-def main : IO Unit := do
-  IO.FS.writeFile "hojas.h" <|
-    "/* GENERADO por lean/Hojas.lean: no tocar. */\n#pragma once\n#include <stdint.h>\n\n"
+def texto : String :=
+    "/* GENERADO por lean/Emisor.lean a partir de Hojas: no tocar. */\n#pragma once\n#include <stdint.h>\n\n"
     ++ Hojas.funcion "no_digito" "Bit alto de cada byte que no es '0'..'9' (Hojas.noDigito_ok)." Hojas.noDigito
     ++ Hojas.funcion "ocho_digitos" "Valor de 8 digitos ASCII; el primero, en el byte bajo (Hojas.ocho_ok)." Hojas.ocho
     ++ Hojas.funcion "entre255x4" "x/255 redondeado en 4 canales de 16 bits, cada uno <= 65025 (Hojas.entre255_ok)." Hojas.entre255
-  IO.println "hojas.h escrito"
+
+end Hojas
 
 #print axioms Hojas.noDigito_ok
 #print axioms Hojas.ocho_ok

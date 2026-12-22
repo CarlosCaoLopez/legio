@@ -9,7 +9,7 @@
    En x86 (Xeon a 3,0 GHz, gcc y clang) gana la 1 en los cinco textos probados: la 2 va a 0,44-0,61x y la 3, a
    0,53-0,88x. En ARM no está medido. Demostrado no quiere decir rápido.
 
-     python3 flujo.py [fichero.pdf] && lake -d ../lean exe hojas
+     python3 flujo.py [fichero.pdf] && lake -d ../lean exe emisor .
      cc -O3 -mcpu=native lector.c -o lector && ./lector flujo.txt          (en x86, -march=native)
 
    Banco de medida, no el lector del motor: no entiende cadenas, diccionarios, comentarios ni imágenes en línea. */

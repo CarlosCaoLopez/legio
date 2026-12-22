@@ -2,8 +2,7 @@
   Oclusión demostrada para un rasterizador por teselas.
   Demuestra que se puede saltar lo tapado y lo que cae fuera de la tesela,
   y genera las condiciones en C (nucleo.h) a partir de lo demostrado. Lean 4.35.0, sin Mathlib.
-  Uso:  lean Oclusion.lean                      (comprueba las demostraciones)
-        lean --run Oclusion.lean     (escribe nucleo.h)
+  Lo escribe Emisor.lean en gen/nucleo.h.
 -/
 
 /-! ## 1. Mini lenguaje: lo que se demuestra es lo mismo que se imprime en C -/
@@ -185,7 +184,7 @@ def BExp.toC : BExp → String
   | opaco => "o->opaco"
   | and a b => s!"({a.toC} && {b.toC})"
 
-def main : IO Unit := IO.FS.writeFile "nucleo.h" s!"/* GENERADO por Oclusion.lean. No editar. */
+def Oclusion.texto : String := s!"/* GENERADO por lean/Emisor.lean a partir de Oclusion: no tocar. */
 #ifndef NUCLEO_H
 #define NUCLEO_H
 #include <stddef.h>
@@ -212,6 +211,7 @@ static inline void tesela(Rect t, const Op *ops, size_t n, Relleno f, void *ctx)
   for (size_t i = inicio(t, ops, n); i < n; i++)
     if (toca(t, &ops[i])) f(ctx, recorta(t, &ops[i]), &ops[i]);
 }
-#endif"
+#endif
+"
 
 #print axioms rapido_correcto

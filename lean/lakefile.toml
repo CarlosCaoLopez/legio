@@ -1,17 +1,13 @@
 name = "nucleos"
 version = "0.1.0"
-defaultTargets = ["Nucleos", "oclusion", "hojas"]
+defaultTargets = ["Nucleos", "emisor"]
 
 # Los teoremas. `lake build` los comprueba todos.
 [[lean_lib]]
 name = "Nucleos"
 roots = ["Flate", "Trozos", "Orden", "Oclusion", "Convexo", "Rondas", "Cadena", "Hojas"]
 
-# Los generadores de C: escriben nucleo.h y hojas.h en la carpeta actual.
+# El generador de C: `lake exe emisor CARPETA` escribe los ficheros de gen/.
 [[lean_exe]]
-name = "oclusion"
-root = "Oclusion"
-
-[[lean_exe]]
-name = "hojas"
-root = "Hojas"
+name = "emisor"
+root = "Emisor"

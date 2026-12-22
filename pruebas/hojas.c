@@ -1,6 +1,6 @@
 /* Compara el C que emite lean/Hojas.lean con la versión ingenua. El teorema ya cubre todas las entradas; esto
    comprueba el impresor y el compilador.
-     lake -d ../lean exe hojas && cc -O3 hojas.c -o hojas && ./hojas */
+     lake -d ../lean exe emisor . && cc -O3 hojas.c -o hojas && ./hojas */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>

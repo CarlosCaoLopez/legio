@@ -24,7 +24,7 @@ if ! (cd ../lean && lake build) > "$sal/lean.txt" 2>&1 || grep -q sorryAx "$sal/
     tail -20 "$sal/lean.txt"; echo "Lean no lo da por bueno"; exit 1
 fi
 echo "los ocho ficheros, sin sorry"
-lake "+$(cat ../lean/lean-toolchain)" -d ../lean exe hojas > /dev/null    # la versión, a mano: aquí no manda lean-toolchain
+lake "+$(cat ../lean/lean-toolchain)" -d ../lean exe emisor "$PWD" > /dev/null    # escribe hojas.h y los demás; la versión, a mano: aquí no manda lean-toolchain
 
 compila sonda; compila hojas; compila flujos; compila lector
 compila rondas -ffp-contract=off -fno-math-errno -fno-trapping-math
