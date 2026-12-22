@@ -277,6 +277,23 @@ static void apunta(void *v, int i, int hilo) {
         for (int b = z.y0 / o->alto; b <= (z.y1 - 1) / o->alto; b++) o->idx[p[b]++] = (uint32_t)j;
     }
 }
+// Lo que de verdad se ve de un polígono pequeño en la zona: la caja de un giro grande toca el lienzo aunque el polígono no lo haga.
+// `llena` sale 1 si la pieza tapa toda la zona sin que se vea ningún borde.
+static Zona visible(const Geo *g, Zona z, int *llena) {
+    *llena = g->tipo == G_TODO && g->factor >= 1; if (vacia(z)) return z;
+    if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = g->v; *llena = g->factor >= 1 && c->dens >= 1 && c->x0 <= (float)z.x0 && c->y0 <= (float)z.y0 && c->x1 >= (float)z.x1 && c->y1 >= (float)z.y1; return z; }
+    if ( g->n > 64 || (g->tipo != G_AREA && g->tipo != G_NOCERO && g->tipo != G_PARIMPAR)) return z;
+    const float X0 = (float)z.x0, Y0 = (float)z.y0, X1 = (float)z.x1, Y1 = (float)z.y1; float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f; int vu[4] = {0}, pares[4] = {0};
+    for (size_t i = 0; i < g->n; i++) {
+        const Seg s = ((const Seg *)g->v)[i]; double a = 0, b = 1; const double dx = (double)s.x1 - s.x0, dy = (double)s.y1 - s.y0, p[4] = {-dx, dx, -dy, dy}, q[4] = {(double)s.x0 - X0, (double)X1 - s.x0, (double)s.y0 - Y0, (double)Y1 - s.y0}; int fuera = 0;
+        for (int k = 0; k < 4; k++) { if (p[k] == 0) { if (q[k] < 0) fuera = 1; } else { const double t = q[k] / p[k]; if (p[k] < 0) a = dmax(a, t); else b = dmin(b, t); } }
+        if (!fuera && a <= b) for (int k = 0; k < 2; k++) { const double t = k ? b : a; const float x = (float)(s.x0 + dx * t), y = (float)(s.y0 + dy * t); x0 = fmin2(x0, x); x1 = fmax2(x1, x); y0 = fmin2(y0, y); y1 = fmax2(y1, y); }
+        for (int k = 0; k < 4; k++) { const double cx = k & 1 ? X1 : X0, cy = k & 2 ? Y1 : Y0; if ((s.y0 <= cy) != (s.y1 <= cy) && s.x0 + dx * (cy - s.y0) / dy < cx) { vu[k] += s.y1 > s.y0 ? 1 : -1; pares[k] ^= 1; } }
+    }
+    for (int k = 0; k < 4; k++) if (g->tipo == G_PARIMPAR ? pares[k] : vu[k]) { *llena = x0 > x1 && g->factor >= 1; return z; }   // una esquina dentro: la zona entera
+    if (x0 > x1) return (Zona){0, 0, 0, 0};
+    return corta(z, (Zona){entero(floor(x0 - 1e-3), 0, z.x1), entero(floor(y0 - 1e-3), 0, z.y1), entero(ceil(x1 + 1e-3), 0, z.x1), entero(ceil(y1 + 1e-3), 0, z.y1)});
+}
 // Piezas seguidas del mismo color y con el mismo recorte. Mezclarlas de una en una deja ver el fondo en las juntas (a + b - ab); si en el
 // píxel no suman más de 1, no se pisan y lo exacto es la suma. Si se pisan, lo mismo que mezclarlas en orden: 1 - prod(1 - a).
 static int casan(const Dib *a, const Dib *b) { return a->pint < 0 && b->pint < 0 && !a->modo && !b->modo && a->clip == b->clip && a->masc == b->masc && !memcmp(a->rgb, b->rgb, 12); }
@@ -284,7 +301,7 @@ static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t
     const Lista *L = o->L; const int w = L->w, h = B.y1 - B.y0; const Dib *d0 = &L->d.v[ix[0]]; size_t k = 0; int r = -1, y0 = B.y1, y1 = B.y0, x0 = w, x1 = 0; Zona Z = B; (void)desde;
     if (d0->clip >= 0) { r = recorte_de(T, L, d0->clip, B); Z.x0 = T->rec[r].x0; Z.x1 = T->rec[r].x1; if (T->rec[r].todo) r = -1; }
     for (; k < n && casan(d0, &L->d.v[ix[k]]); k++) {
-        const Dib *d = &L->d.v[ix[k]]; const Geo *g = &L->g.v[d->geo]; const Zona z = corta(zona_de(g, w, L->h), Z); if (vacia(z)) continue;
+        const Dib *d = &L->d.v[ix[k]]; const Geo *g = &L->g.v[d->geo]; int ll; const Zona z = visible(g, corta(zona_de(g, w, L->h), Z), &ll); if (vacia(z)) continue;
         Geo q = *g; q.factor = 1; const float f = g->factor * d->alfa; cubre(T, &q, z, T->cob, w);
         // se estrena lo que falte de la caja sucia
         const int nx0 = imin(x0, z.x0), nx1 = imax(x1, z.x1), ny0 = imin(y0, z.y0), ny1 = imax(y1, z.y1);
@@ -316,6 +333,7 @@ static void banda(void *v, int b, int hilo) {
             const Dib *d = &L->d.v[o->idx[j]]; const Geo *g = &L->g.v[d->geo]; Zona z = corta(zona_de(g, w, L->h), B); int r = -1;
             if (vacia(z)) continue;
             if (d->clip >= 0) { r = recorte_de(T, L, d->clip, B); z.x0 = imax(z.x0, T->rec[r].x0); z.x1 = imin(z.x1, T->rec[r].x1); if (vacia(z)) continue; if (T->rec[r].todo) r = -1; }
+            int ll; z = visible(g, z, &ll); if (vacia(z)) continue;
             const Capa *cp = d->pint >= 0 ? &L->p.v[d->pint].capa : NULL;
             if (cp) { z = corta(z, (Zona){cp->x0, cp->y0, cp->x0 + cp->w, cp->y0 + cp->h}); if (vacia(z) || !cp->p) continue; }
             cubre(T, g, z, T->cob, w);
@@ -350,23 +368,6 @@ static void aparte(void *v, int i, int hilo) {
 void cobertura_aparte(Motor *M, const Geo *g, int w, int h, float *cob, int x0, int y0, int cw, int ch) {
     Aparte a = {g, w, h, x0, y0, cw, ch, cob, talleres(M, cw)}; reparte((ch + ALTO - 1) / ALTO, aparte, &a);
     for (int i = 0; i < hilos_cuantos(); i++) free(a.t[i].cr);
-}
-// Lo que de verdad se ve de un polígono pequeño en la zona: la caja de un giro grande toca el lienzo aunque el polígono no lo haga.
-// `llena` sale 1 si la pieza tapa toda la zona sin que se vea ningún borde.
-static Zona visible(const Geo *g, Zona z, int *llena) {
-    *llena = g->tipo == G_TODO && g->factor >= 1; if (vacia(z)) return z;
-    if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = g->v; *llena = g->factor >= 1 && c->dens >= 1 && c->x0 <= (float)z.x0 && c->y0 <= (float)z.y0 && c->x1 >= (float)z.x1 && c->y1 >= (float)z.y1; return z; }
-    if ( g->n > 64 || (g->tipo != G_AREA && g->tipo != G_NOCERO && g->tipo != G_PARIMPAR)) return z;
-    const float X0 = (float)z.x0, Y0 = (float)z.y0, X1 = (float)z.x1, Y1 = (float)z.y1; float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f; int vu[4] = {0}, pares[4] = {0};
-    for (size_t i = 0; i < g->n; i++) {
-        const Seg s = ((const Seg *)g->v)[i]; double a = 0, b = 1; const double dx = (double)s.x1 - s.x0, dy = (double)s.y1 - s.y0, p[4] = {-dx, dx, -dy, dy}, q[4] = {(double)s.x0 - X0, (double)X1 - s.x0, (double)s.y0 - Y0, (double)Y1 - s.y0}; int fuera = 0;
-        for (int k = 0; k < 4; k++) { if (p[k] == 0) { if (q[k] < 0) fuera = 1; } else { const double t = q[k] / p[k]; if (p[k] < 0) a = dmax(a, t); else b = dmin(b, t); } }
-        if (!fuera && a <= b) for (int k = 0; k < 2; k++) { const double t = k ? b : a; const float x = (float)(s.x0 + dx * t), y = (float)(s.y0 + dy * t); x0 = fmin2(x0, x); x1 = fmax2(x1, x); y0 = fmin2(y0, y); y1 = fmax2(y1, y); }
-        for (int k = 0; k < 4; k++) { const double cx = k & 1 ? X1 : X0, cy = k & 2 ? Y1 : Y0; if ((s.y0 <= cy) != (s.y1 <= cy) && s.x0 + dx * (cy - s.y0) / dy < cx) { vu[k] += s.y1 > s.y0 ? 1 : -1; pares[k] ^= 1; } }
-    }
-    for (int k = 0; k < 4; k++) if (g->tipo == G_PARIMPAR ? pares[k] : vu[k]) { *llena = x0 > x1 && g->factor >= 1; return z; }   // una esquina dentro: la zona entera
-    if (x0 > x1) return (Zona){0, 0, 0, 0};
-    return corta(z, (Zona){entero(floor(x0 - 1e-3), 0, z.x1), entero(floor(y0 - 1e-3), 0, z.y1), entero(ceil(x1 + 1e-3), 0, z.x1), entero(ceil(y1 + 1e-3), 0, z.y1)});
 }
 static Zona visible_con_recortes(const Lista *L, const Dib *d, int *llena) {
     Zona z = visible(&L->g.v[d->geo], zona_de(&L->g.v[d->geo], L->w, L->h), llena); int k = 0; *llena &= z.x0 == 0 && z.y0 == 0 && z.x1 == L->w && z.y1 == L->h;
