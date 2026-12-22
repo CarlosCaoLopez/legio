@@ -1,0 +1,2 @@
+== semilla 900001, 3b9ef4b
+fractal     p1          505.2 ms  real   0.53 s  dif  0.147  nota  0.991  testigo: bien

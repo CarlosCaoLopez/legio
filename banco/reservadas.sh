@@ -5,7 +5,7 @@ set -euo pipefail
 aqui=$(cd "$(dirname "$0")/.." && pwd); c=$aqui/.trabajo/arena-res; cd "$aqui"
 [ -d "$c" ] || git clone -q "$aqui/.trabajo/arena" "$c"
 for s in "$@"; do
-  rm -rf "$c/out"; (cd "$c" && python3 generar.py todos --semilla "$s" > /dev/null && python3 medir/referencia.py > /dev/null 2>&1)
+  rm -rf "$c/out"; (cd "$c" && python3 generar.py todos --semilla "$s" > /dev/null && python3 medir/referencia.py > "$c/ref.txt" 2>&1) || { echo "semilla $s: no se ha podido generar"; tail -3 "$c/ref.txt"; exit 1; }
   { echo "== semilla $s, $(git rev-parse --short HEAD)"; python3 banco/fidelidad.py --arena "$c" --sal .trabajo/sal-res; } | tee -a medidas/reservadas.txt
 done
 rm -rf "$c/out"

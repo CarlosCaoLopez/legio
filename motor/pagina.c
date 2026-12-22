@@ -17,6 +17,13 @@ void motor_prepara(void) {
 }
 static void lanza(void *ctx, const char *m) { fz_throw(ctx, FZ_ERROR_GENERIC, "motor: %s", m); }
 
+// El flujo en memoria de MuPDF 1.28.7 salta con un int: en un fichero de más de 2 GiB acaba leyendo fuera de él.
+static void salta(fz_context *ctx, fz_stream *s, int64_t a, int desde) {
+    const int64_t ya = s->pos - (s->wp - s->rp); (void)ctx;
+    if (desde == 1) a += ya; else if (desde == 2) a += s->pos;
+    a = a < 0 ? 0 : a > s->pos ? s->pos : a;
+    s->rp += a - ya;
+}
 Documento *documento_abre(const char *ruta, int *paginas, char *err, int nerr) {
     fz_context *ctx = ctx0; Documento *d = calloc(1, sizeof *d); fz_stream *s = NULL; struct stat st;
     if (!ctx || !d) { snprintf(err, (size_t)nerr, "sin memoria"); free(d); return NULL; }
@@ -28,7 +35,7 @@ Documento *documento_abre(const char *ruta, int *paginas, char *err, int nerr) {
     d->f = m; d->nf = (size_t)st.st_size;
     fz_var(s);
     fz_try(ctx) {
-        s = fz_open_memory(ctx, d->f, d->nf);
+        s = fz_open_memory(ctx, d->f, d->nf); s->seek = salta;
         d->doc = fz_open_document_with_stream(ctx, "application/pdf", s);
         d->pdf = pdf_document_from_fz_document(ctx, d->doc);
         d->n = fz_count_pages(ctx, d->doc);

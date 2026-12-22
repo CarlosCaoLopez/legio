@@ -32,6 +32,8 @@ for pdf, nombre, pags in arena.SESIONES:
     ruta, pre = f'out/singularidad_{pdf}.pdf', f'{a.sal}/{pdf}'
     s, real = [], 0
     if not a.no_dibujes:
+        for n in pags:
+            if os.path.exists(f'{pre}_p{n}.ppm'): os.remove(f'{pre}_p{n}.ppm')
         t = time.time()
         r = subprocess.run([a.binario, ruta, '1000', pre, *map(str, pags)], capture_output=True, text=True)
         real = time.time() - t
@@ -39,6 +41,8 @@ for pdf, nombre, pags in arena.SESIONES:
     sem = arena.semilla_de(pdf)
     for n in pags:
         img = f'{pre}_p{n}.ppm'
+        if not os.path.exists(img):
+            print(f'{pdf:11} p{n:<7} SIN IMAGEN (sale {r.returncode if not a.no_dibujes else "-"})', flush=True); k += 1; peor = 255; continue
         d = arena.diferencia(img, pdf, n, sem)
         t = next((f"{x['s'] * 1e3:8.1f} ms" for x in s if x.get('n') == n and 's' in x), '       ERROR' if s else '')
         f = getattr(arena, f'testigo_{pdf}', None)

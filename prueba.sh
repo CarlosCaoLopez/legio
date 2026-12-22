@@ -22,6 +22,8 @@ cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/infla
 dice "PDFs que rompen cada condición"
 python3 pruebas/rotos.py --guarda | tee "$t/r" | tail -1; ! grep -E "salta y no|no salta|cambia|no es |no se parece|cae" "$t/r"
 python3 pruebas/rotos.py --memoria --binario ./lema-asan > "$t/r" || { cat "$t/r"; exit 1; }; tail -1 "$t/r"
+dice "Ficheros de más de 2 y de 4 GiB"
+python3 pruebas/enorme.py ./lema
 dice "La arena: conformidad"
 [ -d "${ARENA:-.trabajo/arena}" ] || banco/arena.sh copia > /dev/null 2>&1
 (cd "${ARENA:-.trabajo/arena}" && python3 conforme.py todos > /dev/null && python3 hostil.py todos > /dev/null)
