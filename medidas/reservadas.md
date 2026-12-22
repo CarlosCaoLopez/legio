@@ -21,3 +21,4 @@
 - Aviso conocido, ajeno: libjpeg (`jdmarker.c:506`, dentro de MuPDF) calcula la dirección de una tabla antes de comprobar el índice, y luego lo rechaza con un
   error. No lee nada fuera. No se ha tocado.
 - **El plan pide un millón de mutaciones y se han hecho unas decenas de miles**: 20000 tardan 51 minutos aquí, un millón serían unas 43 horas.
+- **Repetido con el arreglo (`3e9555b`), semilla 78: 20000 mutaciones, 0 caídas, 0 cuelgues.** TSan, 104 PDFs, 0 mal; estabilidad con ASan, 27 de 27.
