@@ -223,6 +223,13 @@ def patron(paso, extra='', tipo=1):
     col = '' if tipo == 2 else '0.9 0.1 0.2 rg '; return pdf(('/Pattern cs /P scn ' if tipo == 1 else '/C cs 0 0.3 0.8 /P scn ') + '20 20 360 360 re f', '/Pattern<</P 10 0 R>>/ColorSpace<</C[/Pattern/DeviceRGB]>>', [(10, flujo(d, (col + '0 0 5 5 re f 6 6 3 3 re f').encode()))])
 caso('mosaico', 'normal', patron(10), None); caso('mosaico', 'menudo', patron(10, '.02 0 0 .02 0 0'), None, verdad=lambda: cuadro(.34, (.9, .1, .2))); caso('mosaico', 'girado', patron(10, '1.2 .7 -.7 1.2 3 4'), None, tope=2.5)
 caso('mosaico', 'con-hueco', patron(17), None); caso('mosaico', 'pisandose', patron(7), None, tope=2.5); caso('mosaico', 'sin-color', patron(10, tipo=2), None)
+def celda(cont, m, pagina='20 20 360 360 re f'): return pdf('/Pattern cs /P scn ' + pagina, '/Pattern<</P 10 0 R>>', [(10, flujo(f'/Type/Pattern/PatternType 1/PaintType 1/TilingType 1/BBox[-10 -30 50 30]/XStep 60/YStep 60/Resources<<>>/Matrix[{m}]', cont.encode()))])
+def liso(c): return lambda: cuadro(1, c)
+# Celdas sin huecos: por la junta no puede asomar el fondo, sea relleno, marco en trazo o par-impar. Y si un lado está vacío, no se alarga.
+for n_, m_ in (('recta', '1.013 0 0 .987 3.3 4.7'), ('girada', '1.1 .43 -.43 1.1 3.3 4.7'), ('sesgada', '1.2 .1 .6 .9 1 2')):
+    caso('mosaico', 'junta-relleno-' + n_, celda('0 1 0 rg -10 -30 60 60 re f 0.2 0.3 0.7 rg -10 -30 30 60 re f 20 -30 m 50 -30 l 50 30 l 20 30 l h f', m_), None, verdad=liso((.2, .3, .7)))
+    caso('mosaico', 'junta-marco-' + n_, celda('0 1 0 rg -10 -30 60 60 re f 0.2 0.3 0.7 RG 0.2 0.3 0.7 rg 20 w 0 -20 40 40 re S -5 -25 50 50 re f', m_), None, verdad=liso((.2, .3, .7)))
+    caso('mosaico', 'junta-medio-vacia-' + n_, celda('0.2 0.3 0.7 rg 20 -30 30 60 re f', m_), None)
 
 
 # ---- discontinua

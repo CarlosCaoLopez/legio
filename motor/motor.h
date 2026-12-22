@@ -25,7 +25,8 @@ typedef struct {
 } Geo;
 _Static_assert(sizeof(Geo) == 64, "Geo");
 EN_LINEA const Caja *cajas_de(const Geo *g) { return g->v ? g->v : &g->una; }
-typedef struct { int32_t padre, prof; Geo g; } Recorte;
+typedef struct { int32_t padre, prof, suma; Geo g; } Recorte;   // suma: celda de un mosaico sin huecos; en el borde se suma a sus vecinas, no las tapa
+typedef struct { Mat m, inv; double r[4]; } Celda;
 
 typedef struct { int x0, y0, w, h; float *p; } Capa;      // RGBA premultiplicado, en su sitio del lienzo
 enum { P_COLOR, P_CAPA, P_SOMBRA, P_PATRON, P_IMAGEN, P_GRUPO };
@@ -35,7 +36,7 @@ typedef struct { uint32_t geo; int32_t clip, pint, masc; float rgb[3], alfa; uin
 typedef struct { pdf_obj *grupo; Mat m; float fondo[3]; float *p; } Mascara;   // p: w*h, calculada al preparar
 
 typedef struct {
-    int w, h, nivel; size_t trabajo;
+    int w, h, nivel; size_t trabajo; const Celda *celda;   // celda: la que se está interpretando, si el mosaico no deja huecos
     VEC(Dib) d; VEC(Geo) g; VEC(Recorte) c; VEC(Pintura) p; VEC(Mascara) m;
     Geo *ajenas[65]; int najenas;                         // las geometrías que sacó cada hilo, donde las dejó (por_trozos)
 } Lista;
@@ -62,7 +63,6 @@ const Lexico *contenido_de(Motor *M, pdf_obj *flujo);     // de un flujo o de un
 Mat matriz_de(Motor *M, pdf_obj *o);                      // una /Matrix, o la identidad
 double num_de(Motor *M, pdf_obj *o);                      // un número con toda su precisión
 void recorta_caja(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]);
-void recorta_junto(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]);   // la celda de un mosaico sin huecos: un pelo mayor, para que no se vea la junta
 void motor_suelta(Motor *M);
 // pinta.c
 void pinta(Motor *M, Lista *L, float *lienzo);            // lienzo: w*h*4, premultiplicado; pinta encima de lo que haya

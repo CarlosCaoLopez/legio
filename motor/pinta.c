@@ -8,7 +8,7 @@ enum { ALTO = 32, SUB = 16, BQ = 16 };
 typedef struct { int x0, y0, x1, y1; } Zona;
 typedef struct { float x; int d; } Cruce;
 // Lo de cada hilo. acu: diferencias por fila; cob: cobertura de la pieza; niv: recortes abiertos, de fuera adentro.
-typedef struct { int32_t id; int x0, x1, muertos; size_t par; } Nivel;
+typedef struct { int32_t id; int x0, x1, muertos; size_t par; int suma; } Nivel;
 typedef struct { uint32_t i; float m, v[4]; } Borde;
 typedef struct {
     float *acu, *cob, *bl; int w, alto, listo; Cruce *cr; size_t ccr;
@@ -174,7 +174,7 @@ static void estrena(Taller *T, int y, int x0, int x1) {
 static int crece(void **p, size_t *cap, size_t n, size_t t) { if (n < *cap) return 1; const size_t c = *cap * 2 + 256; void *q = realloc(*p, c * t); if (!q) return 0; *p = q; *cap = c; return 1; }
 static void sale(Taller *T, float *lz, Zona b) {
     const Nivel *n = &T->niv[--T->nn]; const int w = T->w, h = b.y1 - b.y0; const int32_t yo = (int32_t)T->nn + 1;
-    for (size_t k = n->par; k < T->np; k++) { const Borde *q = &T->par[k]; const int bx = (int)(q->i % (uint32_t)w); estrena(T, (int)(q->i / (uint32_t)w), bx, bx + 1); float *d = lz + (size_t)q->i * 4; for (int j = 0; j < 4; j++) d[j] = q->v[j] + (d[j] - q->v[j]) * q->m; }
+    for (size_t k = n->par; k < T->np; k++) { const Borde *q = &T->par[k]; const int bx = (int)(q->i % (uint32_t)w); estrena(T, (int)(q->i / (uint32_t)w), bx, bx + 1); float *d = lz + (size_t)q->i * 4; for (int j = 0; j < 4; j++) d[j] = q->v[j] + (n->suma ? d[j] : d[j] - q->v[j]) * q->m; }
     T->np = n->par;
     if (n->muertos) for (int y = 0; y < h; y++) { int32_t *m = T->mue + y * w; float *s = T->sop + y * w; for (int x = n->x0; x < n->x1; x++) { const int si = m[x] == yo; s[x] = si ? 1 : s[x]; m[x] = si ? 0 : m[x]; } }
 }
@@ -183,9 +183,10 @@ static void listo(Taller *T) {                            // sin recortes abiert
     for (size_t k = 0; k < n; k++) T->sop[k] = 1;
     memset(T->mue, 0, n * 4); T->listo = 1;
 }
-static void entra_en(Taller *T, const float *lz, const Geo *g, int32_t id, Zona b) {
+static void entra_en(Taller *T, float *lz, const Recorte *rc, int32_t id, Zona b) {
+    const Geo *g = &rc->g;
     const int w = T->w, h = b.y1 - b.y0; int x0 = 0, x1 = w; if (T->nn) { x0 = T->niv[T->nn - 1].x0; x1 = T->niv[T->nn - 1].x1; }
-    Nivel *n = &T->niv[T->nn++]; const int32_t yo = (int32_t)T->nn; *n = (Nivel){id, x0, x1, 0, T->np}; if (x0 >= x1 || g->tipo == G_TODO) return;
+    Nivel *n = &T->niv[T->nn++]; const int32_t yo = (int32_t)T->nn; *n = (Nivel){id, x0, x1, 0, T->np, rc->suma}; if (x0 >= x1 || g->tipo == G_TODO) return;
     if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = cajas_de(g); if (c->x0 <= (float)x0 && c->x1 >= (float)x1 && c->y0 <= (float)b.y0 && c->y1 >= (float)b.y1 && c->dens >= 1) return; }
     const Zona z = corta(zona_de(g, w, b.y1), (Zona){x0, b.y0, x1, b.y1}); if (vacia(z)) { n->x0 = n->x1 = 0; return; }
     listo(T); cubre(T, g, z, T->cob, w); n->x0 = z.x0; n->x1 = z.x1;
@@ -193,20 +194,20 @@ static void entra_en(Taller *T, const float *lz, const Geo *g, int32_t id, Zona 
         int32_t *m = T->mue + y * w; float *s = T->sop + y * w; const int fuera = y + b.y0 < z.y0 || y + b.y0 >= z.y1; const float *c = T->cob + (y + b.y0 - z.y0) * w - z.x0;
         for (int x = z.x0; x < z.x1; x++) {
             const float a = fuera ? 0 : c[x]; if (a >= 0.999f || s[x] == 0) continue;
-            if (a > 0.001f && crece((void **)&T->par, &T->cp, T->np, sizeof(Borde))) { estrena(T, y, x, x + 1); const uint32_t i = (uint32_t)(y * w + x); Borde *q = &T->par[T->np++]; q->i = i; q->m = a; memcpy(q->v, lz + (size_t)i * 4, 16); }
+            if (a > 0.001f && crece((void **)&T->par, &T->cp, T->np, sizeof(Borde))) { estrena(T, y, x, x + 1); const uint32_t i = (uint32_t)(y * w + x); Borde *q = &T->par[T->np++]; q->i = i; q->m = a; memcpy(q->v, lz + (size_t)i * 4, 16); if (rc->suma) memset(lz + (size_t)i * 4, 0, 16); }
             else if (a < 0.5f) { s[x] = 0; m[x] = yo; n->muertos = 1; }
         }
     }
 }
 // Deja abiertos justo los recortes de `id`. Un recorte siempre va detrás de su padre en la lista, y con eso basta para ver quién sobra.
 static const Nivel *entra(Taller *T, const Lista *L, float *lz, int32_t id, Zona b) {
-    static const Nivel nada = {-1, 0, 0, 0, 0}; int32_t p = id; size_t k = 0;
+    static const Nivel nada = {-1, 0, 0, 0, 0, 0}; int32_t p = id; size_t k = 0;
     while (T->nn && T->niv[T->nn - 1].id != p) { if (T->niv[T->nn - 1].id > p) sale(T, lz, b); else { p = L->c.v[p].padre; k++; } }
     if (!T->nn) for (; p >= 0; p = L->c.v[p].padre) k++;
     if (id < 0) return NULL;
     while (T->nn + k >= T->cn) if (!crece((void **)&T->niv, &T->cn, T->cn, sizeof(Nivel))) return &nada;
     p = id; for (size_t j = T->nn + k; j-- > T->nn; p = L->c.v[p].padre) T->niv[j].id = p;
-    while (k--) { const int32_t q = T->niv[T->nn].id; entra_en(T, lz, &L->c.v[q].g, q, b); }
+    while (k--) { const int32_t q = T->niv[T->nn].id; entra_en(T, lz, &L->c.v[q], q, b); }
     return &T->niv[T->nn - 1];
 }
 

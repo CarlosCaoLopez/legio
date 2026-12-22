@@ -158,7 +158,7 @@ typedef struct { int it; size_t io, iv, ip; } Sitio;      // una orden: tramo, o
 typedef struct {
     int suelto; uint8_t *let; Fuentes *nom;                             // suelto: en un hilo que no puede tocar MuPDF
     Motor *M; Lista *L; pdf_obj *res; Mat base; Gs g; VEC(Gs) pila;
-    VEC(uint8_t) c; VEC(Pt) p; Pt a, ini;                 // path a medias, en píxeles
+    VEC(uint8_t) c; VEC(Pt) p, pb; Pt a, ini;                 // path a medias, en píxeles
     int recorte, bt; Mat tm, tlm;
     VEC(Pt) q; VEC(struct Sub { size_t i, n; int cerrado; }) s;   // aplanado
     VEC(Seg) seg; VEC(Caja) caj;
@@ -317,10 +317,40 @@ static int relleno(Int *I, int parimpar, Geo *g) {
     return 1;
 }
 // ---- trazo: cada pieza, un polígono en sentido positivo; la unión es el trazo
+// Lo que llega justo al borde de una celda sin huecos sigue en la de al lado. Con su cobertura a medias y el recorte también a medias, en ese
+// píxel asomaría el fondo: se prolonga 2 px fuera, y el recorte lo corta en su sitio. Solo formas de lados paralelos a los de la celda.
+static int prolonga(const Celda *C, const Pt *p, Pt *q, size_t n) {   // 0: q no vale. p y q, cerrados
+    const double det = fabs(C->m.a * C->m.d - C->m.b * C->m.c), ex = 2 * hypot(C->m.c, C->m.d) / det, ey = 2 * hypot(C->m.a, C->m.b) / det, tx = 1e-6 * (C->r[2] - C->r[0]), ty = 1e-6 * (C->r[3] - C->r[1]); int toca = 0;
+    for (size_t i = 0; i < n; i++) { aplica(&C->inv, p[i].x, p[i].y, &q[i].x, &q[i].y); if (i && fabs(q[i].x - q[i - 1].x) > tx && fabs(q[i].y - q[i - 1].y) > ty) return 0; }
+    if (fabs(q[0].x - q[n - 1].x) > tx && fabs(q[0].y - q[n - 1].y) > ty) return 0;
+    for (size_t i = 0; i < n; i++) {
+        const double x = fabs(q[i].x - C->r[0]) <= tx ? C->r[0] - ex : fabs(q[i].x - C->r[2]) <= tx ? C->r[2] + ex : q[i].x, y = fabs(q[i].y - C->r[1]) <= ty ? C->r[1] - ey : fabs(q[i].y - C->r[3]) <= ty ? C->r[3] + ey : q[i].y;
+        if (x == q[i].x && y == q[i].y) q[i] = p[i]; else { toca = 1; aplica(&C->m, x, y, &q[i].x, &q[i].y); }
+    }
+    return toca;
+}
+static int prolonga_path(Int *I) {                        // deja el path prolongado en I->p y el suyo en I->pb: acaba() los devuelve a su sitio
+    Motor *M = I->M; const Celda *C = I->L->celda; const size_t n = I->p.n; int toca = 0; if (!C || n < 4 || n > 4096) return 0;
+    for (size_t i = 0; i < I->c.n; i++) if (I->c.v[i] == 'c') return 0;
+    I->pb.n = 0; for (size_t i = 0; i < n; i++) EMPUJA(&M->M, I->pb) = I->p.v[i];
+    for (size_t i = 0, k = 0; i < I->c.n;) {
+        size_t m = 0; do m += I->c.v[i] != 'h'; while (++i < I->c.n && I->c.v[i] != 'm');
+        if (k + m > n) return 0;
+        if (m) { if (prolonga(C, I->p.v + k, I->pb.v + k, m)) toca = 1; else memcpy(I->pb.v + k, I->p.v + k, m * sizeof(Pt)); }
+        k += m;
+    }
+    if (!toca) return 0;
+    Pt *p = I->p.v; I->p.v = I->pb.v; I->pb.v = p; const size_t cap = I->p.cap; I->p.cap = I->pb.cap; I->pb.cap = cap;
+    return 1;
+}
 static void pieza(Int *I, const Pt *q, int n) {
-    double s = 0;
+    double s = 0; Pt t[4]; if (I->L->celda && n == 4 && prolonga(I->L->celda, q, t, 4)) q = t;
     for (int i = 0; i < n; i++) { const Pt a = q[i], b = q[(i + 1) % n]; s += a.x * b.y - b.x * a.y; }
     for (int i = 0; i < n; i++) { if (s >= 0) lado(I, q[i], q[(i + 1) % n]); else lado(I, q[(i + 1) % n], q[i]); }
+}
+static void pon_caja(Int *I, double x0, double y0, double x1, double y1) {
+    Pt t[4]; if (I->L->celda && prolonga(I->L->celda, (Pt[]){{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, t, 4)) { x0 = dmin(t[0].x, t[2].x); x1 = dmax(t[0].x, t[2].x); y0 = dmin(t[0].y, t[2].y); y1 = dmax(t[0].y, t[2].y); }
+    EMPUJA(&I->M->M, I->caj) = (Caja){(float)x0, (float)y0, (float)x1, (float)y1, 1};
 }
 static void disco(Int *I, Pt c, Mat m, double hw) {
     Pt q[64]; const int n = entero(ceil(M_PI / acos(1 - dmin(0.03 / dmax(hw * escala_de(m), 0.031), 0.9))), 8, 64);
@@ -389,7 +419,7 @@ static int trazo_piezas(Int *I, float *pfactor, int *pfino) {   // del path a I-
         if (!guiones && s->cerrado && recta && (fino || (g->join == 0 && g->inglete >= 1.415)) && es_caja(q, n, R)) {
             const double hx = hw * (m.b == 0 ? sx : sy), hy = hw * (m.b == 0 ? sy : sx);
             const double X0 = R[0] - hx, X1 = R[2] + hx, Y0 = R[1] - hy, Y1 = R[3] + hy, x0 = R[0] + hx, x1 = R[2] - hx, y0 = R[1] + hy, y1 = R[3] - hy;
-            #define CAJA(a, b, c, d) EMPUJA(&M->M, I->caj) = (Caja){(float)(a), (float)(b), (float)(c), (float)(d), 1}
+            #define CAJA(a, b, c, d) pon_caja(I, a, b, c, d)
             if (x0 >= x1 || y0 >= y1) CAJA(X0, Y0, X1, Y1);
             else { CAJA(X0, Y0, X1, y0); CAJA(X0, y1, X1, Y1); CAJA(X0, y0, x0, y1); CAJA(x1, y0, X1, y1); }
             continue;
@@ -442,7 +472,7 @@ static int dibuja(Int *I, Geo *g, int t) {
 static void recorta(Int *I, int32_t *clip, const Geo *g) {
     Lista *L = I->L; Motor *M = I->M;
     if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = cajas_de(g); if (c->x0 <= 0 && c->y0 <= 0 && c->x1 >= (float)L->w && c->y1 >= (float)L->h) return; }
-    EMPUJA(&M->M, L->c) = (Recorte){*clip, *clip < 0 ? 1 : L->c.v[*clip].prof + 1, *g};
+    EMPUJA(&M->M, L->c) = (Recorte){*clip, *clip < 0 ? 1 : L->c.v[*clip].prof + 1, 0, *g};
     *clip = (int32_t)L->c.n - 1;
 }
 void recorta_caja(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]) {
@@ -451,10 +481,6 @@ void recorta_caja(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]) {
     EMPUJA(&M->M, I.c) = 'h';
     if (!relleno(&I, 0, &g)) { g = (Geo){.tipo = G_CAJAS, .factor = 1, .n = 1}; }
     recorta(&I, clip, &g);
-}
-void recorta_junto(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]) {
-    const double e = 0.5 / dmax(hypot(m.a, m.b), 1e-300), f = 0.5 / dmax(hypot(m.c, m.d), 1e-300);
-    recorta_caja(M, L, clip, m, (const double[4]){r[0] - e, r[1] - f, r[2] + e, r[3] + f});
 }
 static Fuente *fuente_de(Int *I, const char *nom) {
     Motor *M = I->M; Fuentes *N = I->nom;
@@ -469,7 +495,7 @@ static uint8_t *letras(Int *I) { return I->let ? I->let : (I->let = pide(&I->M->
 static void punto(Int *I, double x, double y, Pt *p) { aplica(&I->g.m, x, y, &p->x, &p->y); }
 static void acaba(Int *I, int rel, int tra, int parimpar) {
     Geo g; int hay = -1;
-    if (rel) { hay = relleno(I, parimpar, &g); if (hay) dibuja(I, &g, 0); }
+    if (rel) { const int ex = prolonga_path(I); hay = relleno(I, parimpar, &g); if (ex) { Pt *p = I->p.v; I->p.v = I->pb.v; I->pb.v = p; const size_t cap = I->p.cap; I->p.cap = I->pb.cap; I->pb.cap = cap; } if (hay) dibuja(I, &g, 0); }
     if (tra) { if (rel && (I->g.ca[1] < 1 || I->g.modo)) falla(&I->M->M, "relleno y trazo transparentes"); trazo(I); }
     if (I->recorte) {
         const int pi = I->recorte == 2;
@@ -946,7 +972,7 @@ static int por_trozos(Int *I) {
     atomic_size_t gastado; atomic_init(&gastado, 0);
     F.peon = pide0(mm, (size_t)(nh + 1) * sizeof(Peon)); F.pend = pide(mm, (size_t)n * sizeof(int)); int np = n, vueltas = 0, bien = 1;
     for (int h = 0; h <= nh; h++) {                       // el último es el hilo principal, con la memoria de la página y sus fallos de verdad
-        Peon *P = &F.peon[h]; P->M = *M; P->L = (Lista){.w = L->w, .h = L->h, .nivel = L->nivel}; P->I = *I; P->I.nom = &nom; P->I.let = NULL; memset(&P->I.pila, 0, sizeof P->I.pila);
+        Peon *P = &F.peon[h]; P->M = *M; P->L = (Lista){.w = L->w, .h = L->h, .nivel = L->nivel, .celda = L->celda}; P->I = *I; P->I.nom = &nom; P->I.let = NULL; memset(&P->I.pila, 0, sizeof P->I.pila);
         P->I.M = &P->M; P->I.L = &P->L; P->M.M.lista = NULL; P->M.M.p = P->M.M.fin = NULL; P->M.M.total = 0; P->M.M.paso = 32u << 20;
         if (h < nh) { P->I.suelto = 1; P->M.M.comun = &gastado; P->M.M.lanza = lanza_peon; P->M.M.quien = P; vector(P, pintan / (size_t)nh * 3 + 1024); }
         else P->I.M = M;
@@ -966,7 +992,7 @@ static int por_trozos(Int *I) {
         np = q; for (int i = 0; i < n; i++) bien &= !F.t[i].mal;
     }
     if (!bien) { cronica("  interpretar en serie: un trozo no acaba donde se suponía"); return 0; }
-    const double t2 = ahora_s(); double t3,t4;
+    const double t2 = ahora_s(); 
     F.base = pide(mm, (size_t)n * sizeof(size_t)); size_t tot = L->d.n; for (int i = 0; i < n; i++) { F.base[i] = tot; tot += F.t[i].d1 - F.t[i].d0; }
     if (tot > 200000000) FALLA("demasiados dibujos");
     const size_t cabe = tot + tot / 8 + 1024; F.d = pide_entre(mm, cabe * sizeof(Dib));   // sitio para lo que venga en serie: crecer sería copiarlo todo
@@ -974,7 +1000,7 @@ static int por_trozos(Int *I) {
     reparte(n, junta, &F);
     L->d.v = F.d; L->d.n = tot; L->d.cap = cabe; L->najenas = nh + 1;
     for (int h = 0; h <= nh; h++) { L->trabajo += F.peon[h].L.trabajo; L->ajenas[h] = F.peon[h].L.g.v; }
-    t3=ahora_s(); if (n < todos) { E.L = L; ejecuta_(&E, resto, final); } t4=ahora_s(); cronica("   juntar %.1f resto %.1f",(t3-t2)*1e3,(t4-t3)*1e3);
+    if (n < todos) { E.L = L; ejecuta_(&E, resto, final); }
     cronica("  interpretar en %d trozos: estado %.1f, trozos %.1f (%d vueltas), juntar y resto %.1f ms", n, (t1 - t0) * 1e3, (t2 - t1) * 1e3, vueltas, (ahora_s() - t2) * 1e3);
     return 1;
 }

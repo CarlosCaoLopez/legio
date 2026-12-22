@@ -25,6 +25,8 @@ python3 pruebas/rotos.py --memoria --binario ./lema-asan > "$t/r" || { cat "$t/r
 dice "Ficheros de más de 2 y de 4 GiB"
 python3 pruebas/enorme.py ./lema
 python3 pruebas/numeros.py ./lema
+dice "Lo que se comparte entre páginas"
+python3 pruebas/paginas.py ./lema | tail -1; python3 pruebas/paginas.py ./lema-asan | tail -1
 dice "La arena: conformidad"
 [ -d "${ARENA:-.trabajo/arena}" ] || banco/arena.sh copia > /dev/null 2>&1
 (cd "${ARENA:-.trabajo/arena}" && python3 conforme.py todos > /dev/null && python3 hostil.py todos > /dev/null)
