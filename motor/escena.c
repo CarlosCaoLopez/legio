@@ -415,7 +415,7 @@ static void trazo_linea(Int *I, const Pt *q, size_t n, int cerrado, Mat m, Mat i
     if (!hay && g->cap == 1) disco(I, pa, m, hw);         // longitud cero: con remate redondo, un punto; si no, nada
 }
 static int dibuja(Int *I, Geo *g, int trazo);
-static int trazo_piezas(Int *I, float *pfactor, int *pfino) {   // del path a I->caj e I->seg. 0 si no hay nada que trazar
+static int trazo_piezas(Int *I, float *pfactor, int *pfino) {   // del path a I->caj e I->seg, detrás de lo que tengan. 0 si no hay nada que trazar
     Motor *M = I->M; const Gs *g = &I->g; Mat m = g->m, inv; m.e = m.f = 0;
     if (!inversa(m, &inv)) return 0;
     const double esc = escala_de(m), w = g->w > 0 ? g->w : 1 / esc, hw = w / 2;   // grosor 0: el más fino, un píxel
@@ -429,7 +429,6 @@ static int trazo_piezas(Int *I, float *pfactor, int *pfino) {   // del path a I-
         if (P * dmax(sx, sy) < 0.05) { if (g->cap) FALLA("guiones diminutos con remate"); factor = (float)(tinta / P); }
         else guiones = 1;
     }
-    I->seg.n = I->caj.n = 0;
     for (size_t k = 0; k < I->s.n; k++) {
         const struct Sub *s = &I->s.v[k]; const Pt *q = I->q.v + s->i; double R[4]; size_t n = s->n;
         if (s->cerrado) while (n > 1 && q[n - 1].x == q[0].x && q[n - 1].y == q[0].y) n--;
@@ -471,7 +470,7 @@ static void trazo_fin(Int *I, float factor, int fino) {   // de las piezas, a la
     if (I->caj.n) { Geo G = geo_cajas(I); G.factor = factor; dibuja(I, &G, 1); }
     if (I->seg.n) { Geo G = geo_segs(I, fino ? G_AREA : G_NOCERO); G.factor = factor; dibuja(I, &G, 1); }
 }
-static void trazo(Int *I) { float f; int fino; if (trazo_piezas(I, &f, &fino)) trazo_fin(I, f, fino); }
+static void trazo(Int *I) { float f; int fino; I->caj.n = I->seg.n = 0; if (trazo_piezas(I, &f, &fino)) trazo_fin(I, f, fino); }
 // ---- a la lista
 static int fuera(const Lista *L, const Geo *g) { return g->tipo != G_TODO && (!(g->x1 > 0) || !(g->y1 > 0) || !(g->x0 < (float)L->w) || !(g->y0 < (float)L->h)); }
 static int dibuja(Int *I, Geo *g, int t) {
@@ -924,12 +923,27 @@ static void junta(void *c, int i, int h) {
 typedef struct { Sitio a, b; Caja *caj; Seg *seg; size_t ncaj, nseg, icaj, iseg; float factor; int fino, bien; } Tajada;
 typedef struct { Faena *F; const Gs *g; Tajada *t; int n, cierra; Caja *caj; Seg *seg; } Largo;
 static int de_path(int op) { return op == O_m || op == O_l || op == O_c || op == O_v || op == O_y || op == O_h || op == O_re; }
+enum { LOTE = 4096 };                                     // órdenes de un lote: sus puntos, aplanados y todo, caben en la L2
+static Sitio otro_lote(const Lexico *l, Sitio s, Sitio b) {   // el primer comienzo de subcamino a LOTE órdenes o más de `s`, o `b`
+    for (size_t k = 0; s.it < b.it || (s.it == b.it && s.io < b.io);) {
+        const Tramo *T = &l->tr[s.it]; const size_t hasta = s.it == b.it ? b.io : T->no;
+        for (; s.io < hasta; k++) { const Orden *o = &T->o[s.io]; if (k >= LOTE && (o->op == O_m || o->op == O_re)) return s; sigue(&s, o); }
+        if (s.it == b.it) break;
+        s = (Sitio){s.it + 1, 0, 0, 0};
+    }
+    return b;
+}
 static void taja(void *c, int i, int h) {
     Largo *G = c; Tajada *t = &G->t[i]; Peon *P = &G->F->peon[h]; Int *I = &P->I;
     if (setjmp(P->salto)) { memset(&I->caj, 0, sizeof I->caj); memset(&I->seg, 0, sizeof I->seg); return; }
-    I->g = *G->g; I->pila.n = 0; I->c.n = I->p.n = 0; I->recorte = I->bt = 0; ejecuta_(I, t->a, t->b);
-    if (i == G->n - 1 && G->cierra) EMPUJA(&P->M.M, I->c) = 'h';
-    I->caj.n = I->seg.n = 0; if (!trazo_piezas(I, &t->factor, &t->fino)) return;
+    I->g = *G->g; I->pila.n = 0; I->c.n = I->p.n = 0; I->recorte = I->bt = 0; I->caj.n = I->seg.n = 0;
+    for (Sitio a = t->a;;) {
+        const Sitio b = otro_lote(G->F->l, a, t->b); const int ult = b.it == t->b.it && b.io == t->b.io;
+        ejecuta_(I, a, b); if (ult && i == G->n - 1 && G->cierra) EMPUJA(&P->M.M, I->c) = 'h';
+        if (!trazo_piezas(I, &t->factor, &t->fino)) return;
+        I->c.n = I->p.n = 0; if (ult) break;
+        a = b;
+    }
     t->ncaj = I->caj.n; t->nseg = I->seg.n; t->caj = I->caj.v; t->seg = I->seg.v; memset(&I->caj, 0, sizeof I->caj); memset(&I->seg, 0, sizeof I->seg); I->c.n = I->p.n = 0; t->bien = 1;
 }
 static void pega(void *c, int i, int h) { const Largo *G = c; const Tajada *t = &G->t[i]; (void)h; if (t->ncaj) memcpy(G->caj + t->icaj, t->caj, t->ncaj * sizeof(Caja)); if (t->nseg) memcpy(G->seg + t->iseg, t->seg, t->nseg * sizeof(Seg)); }
