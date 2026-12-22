@@ -1,6 +1,8 @@
 {
   "id": "lema",
-  "orden": 90,
-  "nota": "motor propio en C con rutas demostradas en Lean; reserva, MuPDF",
+  "orden": 99,
+  "nota": "motor propio en C, con MuPDF de reserva",
+  "autor": "CarlosCaoLopez",
+  "repo": "https://github.com/CarlosCaoLopez/lema",
   "comando": "estandar"
 }

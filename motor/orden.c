@@ -143,7 +143,8 @@ EN_LINEA void lee_tramo(const uint8_t *t, size_t n, size_t ini, size_t hasta, Tr
             if (r->dest) { memcpy(r->dest, arg, a - de); a -= de; de = (size_t)(r->dest - r->texto); a += de; r->dest += a - de; *r->dest++ = ' '; }   // cabe: ocupa menos que lo leído
             r->nn = base; r->num[r->nn++] = (double)de; r->num[r->nn++] = (double)a;
         }
-        r->o[r->no++] = (Orden){(uint8_t)op, (uint8_t)txt, (uint32_t)(r->nn - base)};
+        if (RARO(r->nn - base > ORDEN_MAX)) { r->porque = "demasiados operandos"; goto mal; }
+        r->o[r->no++] = (Orden){(uint8_t)op, txt != 0, (uint32_t)(r->nn - base) & ORDEN_MAX};
         p = hecho = q; base = r->nn; arg = NULL; txt = 0;
         if (op == O_S && r->no >= 3 && sabe) {            // x y m x y l S, sin nada más en el path: un punto
             Orden *o = r->o + r->no - 3; const double *v = r->num + r->nn - 4;
@@ -154,7 +155,7 @@ EN_LINEA void lee_tramo(const uint8_t *t, size_t n, size_t ini, size_t hasta, Tr
                     if (RARO(!SITIO(2, r->pt, r->np, r->cp, 2, 4))) goto mal;
                     r->pt[r->np++] = (float)v[0]; r->pt[r->np++] = (float)v[1];
                     r->nn -= 4; base = r->nn; r->no -= 3;
-                    if (prev == O_PUNTOS && r->o[r->no - 1].n < UINT32_MAX) r->o[r->no - 1].n++;
+                    if (prev == O_PUNTOS && r->o[r->no - 1].n < ORDEN_MAX) r->o[r->no - 1].n++;
                     else r->o[r->no++] = (Orden){O_PUNTOS, 0, 1};
                 }
             }
@@ -274,7 +275,7 @@ int64_t lee_partes(const Parte *p, int k, uint64_t tope, Lexico *l, uint8_t **su
         memset(o.l, 0, (size_t)nh * sizeof(Lector)); bien = 1;
         for (int i = 0; i < k && bien; i++) {
             int64_t m = (int64_t)p[i].n;
-            if (p[i].z) m = inflar_a(p[i].p, p[i].n, recibe, &o, tope);
+            if (p[i].z) m = inflar_a(p[i].p, p[i].n, recibe, &o, tope, INFLAR_TROZO / 2);
             else { Repaso r = {&o, &p[i]}; const size_t v = (p[i].n + ORDEN_TROZO - 1) / ORDEN_TROZO; if (v > INT32_MAX) m = -1; else reparte((int)v, repasa, &r); }
             bien = m >= 0 && o.base + (uint64_t)m < tope && !atomic_load(&o.mal); if (!bien) break;
             o.base += (uint64_t)m; recibe(&o, 0, (const uint8_t *)"\n", 1, 0); o.base++;                // entre flujos, un blanco

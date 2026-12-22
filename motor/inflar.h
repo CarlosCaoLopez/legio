@@ -11,7 +11,7 @@ int64_t inflar_todo(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope);
 int64_t inflar_entre(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope, size_t antes, size_t detras);
 void inflar_suelta(uint8_t *sal, int64_t n);
 // Sin guardar la salida. Devuelve los bytes o -1.
-int64_t inflar_a(const uint8_t *z, size_t n, Destino d, void *ctx, uint64_t tope);
+int64_t inflar_a(const uint8_t *z, size_t n, Destino d, void *ctx, uint64_t tope, size_t trozo);   // trozo: bytes comprimidos de cada uno
 // En serie, a un búfer de quien llama (para muchos flujos pequeños a la vez). Devuelve los bytes o -1 si no cabe o está mal.
 int64_t inflar_serie(const uint8_t *z, size_t n, uint8_t *sal, size_t cap);
-extern size_t INFLAR_TROZO;                              // bytes comprimidos por trozo
+extern size_t INFLAR_TROZO;                              // bytes comprimidos por trozo; para texto que se lee al vuelo va mejor la mitad (medidas/corrido.md)

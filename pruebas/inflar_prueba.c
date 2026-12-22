@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
         double t0 = ahora_s(); uint8_t *s = NULL; const int64_t r = inflar_todo(z, n, &s, UINT64_C(12) << 30); double t1 = ahora_s();
         if (r < 0) { printf("%s: MAL\n", argv[i]); mal = 1; continue; }
         uint8_t *b = malloc((size_t)r + 1); double t2 = ahora_s(); const int64_t rz = con_zlib(z, n, b, (size_t)r + 1, 15); double t3 = ahora_s();
-        Comp c = {.bien = b, .n = (uint64_t)r}; double t4 = ahora_s(); const int64_t ra = inflar_a(z, n, compara, &c, UINT64_C(12) << 30); double t5 = ahora_s();
+        Comp c = {.bien = b, .n = (uint64_t)r}; double t4 = ahora_s(); const int64_t ra = inflar_a(z, n, compara, &c, UINT64_C(12) << 30, INFLAR_TROZO); double t5 = ahora_s();
         const int bien = r == rz && !memcmp(s, b, (size_t)r) && ra == r && !c.mal && c.suma == (uint64_t)r;
         printf("%-40s %8.1f MB  propio %7.1f ms  a trozos %7.1f ms  zlib %8.1f ms  %s\n", argv[i], (double)r / 1e6, (t1 - t0) * 1e3, (t5 - t4) * 1e3, (t3 - t2) * 1e3, bien ? "mismos bytes" : "DISTINTO");
         mal |= !bien; inflar_suelta(s, r); free(b); free(z);

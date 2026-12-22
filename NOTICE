@@ -3,11 +3,12 @@ Lema, motor de PDF para pdf-arena.
 Este programa se distribuye con la licencia GNU Affero General Public License, versión 3 (LICENSE), porque se enlaza con MuPDF, que la usa.
 
 MuPDF 1.28.7 (Artifex Software, AGPL-3.0). Es el motor de reserva, y de él se usan también la lectura del fichero, los objetos y las
-fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica cuatro cambios nuestros:
+fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica cinco cambios nuestros:
   ocmd.patch      grupos de contenido opcional con /OCMD
   numeros.patch   los números de 10 cifras o más ya no se recortan
   imagen.patch    topes de tamaño y desbordamientos de enteros en imágenes
   avisos.patch    un aviso que se salía con INT_MIN
+  fuentes.patch   una fuente que no se puede cargar no se reintenta en cada Tf
 MuPDF trae sus propias bibliotecas (freetype, harfbuzz, jbig2dec, lcms2, libjpeg, openjpeg, zlib, brotli y otras) con sus licencias, en
 thirdparty/.
 

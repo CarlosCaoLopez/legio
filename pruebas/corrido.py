@@ -43,6 +43,26 @@ CASOS = {
     'puntos': [(''.join(f'{(a := n())} {(b := n())} m {a} {b} l S\n' for _ in range(300000)) + '9 w 1 J 5 5 m 5 5 l S').encode()],
     'path-largo': [('0.2 w ' + ''.join(f'{n()} {n()} m {n()} {n()} l\n' for _ in range(250000)) + 'S').encode()],
 }
+def caja():
+    x, y, w, h = (R.random() * 900, R.random() * 900, R.random() * 90, R.random() * 90); q = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+    if R.random() < .3: q.insert(1, (x + w / 2, y))       # un vértice de más
+    if R.random() < .3: q.append(q[0])                    # vuelve al principio antes de cerrar
+    if R.random() < .5: q = [q[0]] + q[:0:-1]             # al revés
+    return ' l '.join(f'{a:.3f} {b:.3f}' for a, b in q).replace(' l ', ' m ', 1) + ' l h\n'
+PRE = ''.join(cajas(90000))                               # dibujo corriente delante: sin varios trozos no se reparte nada
+def trazo(antes, *otros, fin='S', k=90000):               # y un solo path larguísimo de rectángulos, con otras cosas entre medias
+    return [(PRE + antes + ' ' + ''.join(R.choice(otros)() if otros and i % 97 == 50 else caja() for i in range(k)) + fin).encode()]
+re_ = lambda: f'{n()} {n()} {n(90)} {n(90)} re\n'
+SIN = {'discontinuos', 'transparentes'}                   # estos no se pueden partir; los demás, sí o sí
+TRAZOS = {
+    'marcos': trazo('.5 w .1 .3 .6 RG'), 'marcos-re': [(PRE + '2 w ' + ''.join(re_() for _ in range(180000)) + 's').encode()],
+    'marcos-y-macizos': trazo('6 w', lambda: f'{n()} {n()} 2 {n(9)} re\n', lambda: f'{n()} {n()} {n(9)} 0 re\n', lambda: f'{n()} {n()} 0 0 re\n'),
+    'finos-y-otros': trazo('.05 w', re_, lambda: f'{n()} {n()} m {n()} {n()} l {n()} {n()} l h\n', lambda: f'{n()} {n()} m\n', fin='s'),
+    'sigue-tras-re': trazo('1 w', lambda: re_() + f'{n()} {n()} l {n()} {n()} l\n', lambda: caja() + f'{n()} {n()} l h\n', lambda: f'{n()} {n()} m {n()} {n()} {n()} {n()} {n()} {n()} c h\n'),
+    'girados': trazo('.8 .6 -.6 .8 200 0 cm 1 w', re_), 'de-lado': trazo('0 1 -1 0 1000 0 cm 3 w', re_), 'redondos': trazo('1 j 5 w', re_),
+    'union-en-bisel': trazo('2 j 5 w', re_), 'discontinuos': trazo('[9 4] 0 d 1 w', re_), 'transparentes': trazo('/G gs 4 w', re_),
+}
+CASOS.update(TRAZOS)
 s = mete(K, K, str); m = len(s) // 3
 corte = s.index(b' ', m)
 CASOS['varios'] = [s[:corte], s[corte:2 * m], b'', s[s.index(b'\n', 2 * m):]]
@@ -64,7 +84,7 @@ def dibuja(f, sal, **e):
     g = [x for x in os.listdir(os.path.dirname(sal)) if x.startswith(os.path.basename(sal))]; b = None
     for x in g: x = os.path.join(os.path.dirname(sal), x); b = hashlib.sha256(open(x, 'rb').read()).hexdigest(); os.remove(x)
     t = r.stderr + r.stdout; q = f'señal {-r.returncode}' if r.returncode < 0 else 'avisa' if 'Sanitizer' in t or 'runtime error' in t else ''
-    return b, 'aguanta' if 'inflar y leer' in t else 'se retira', q
+    return b, 'aguanta' if 'inflar y leer' in t else 'se retira', q, ' tajadas' in t
 
 
 TODOS = [(k, pdf(v)) for k, v in CASOS.items()] + [(d, pdf(CASOS['cajas'], d)) for d in ('truncado', 'roto')]
@@ -78,6 +98,7 @@ with tempfile.TemporaryDirectory() as t:
         f = f'{t}/a.pdf'; open(f, 'wb').write(datos); v = dibuja(f, t + '/v', MOTOR_SIN='corrido', MOTOR_HILOS='1'); q = [v[2]] if v[2] else []; como = set()
         for h in (2, 3, 16):
             x = dibuja(f, t + '/x', MOTOR_CORRIDO='1', MOTOR_HILOS=str(h)); como.add(x[1])
+            if nombre in TRAZOS and x[3] == (nombre in SIN): q.append(f'{h} hilos: ' + ('se parte y no debía' if x[3] else 'no se parte'))
             if x[2]: q.append(f'{h} hilos: {x[2]}')
             if x[0] != v[0]: q.append(f'{h} hilos: otro dibujo')
         mal += bool(q); print(f'{nombre:22s}{" y ".join(sorted(como)):12s}{len(datos) / 1e6:6.1f} MB  {"; ".join(q)}', flush=True)

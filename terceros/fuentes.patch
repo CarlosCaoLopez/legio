@@ -1,0 +1,70 @@
+--- a/include/mupdf/pdf/interpret.h
++++ b/include/mupdf/pdf/interpret.h
+@@ -234,6 +234,9 @@
+ 	size_t string_len;
+ 	int top;
+ 	float stack[32];
++
++	/* the last font that failed to load: do not try it again on every Tf */
++	pdf_obj *bad_font;
+ } pdf_csi;
+ 
+ void pdf_count_q_balance(fz_context *ctx, pdf_document *doc, pdf_obj *res, pdf_obj *stm, int *prepend, int *append);
+--- a/source/pdf/pdf-interpret.c
++++ b/source/pdf/pdf-interpret.c
+@@ -777,9 +777,11 @@
+ }
+ 
+ static pdf_font_desc *
+-pdf_try_load_font(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rdb, pdf_obj *font, fz_cookie *cookie)
++pdf_try_load_font(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rdb, pdf_obj *font, fz_cookie *cookie, pdf_obj **bad)
+ {
+ 	pdf_font_desc *desc = NULL;
++	if (font == *bad)
++		return pdf_load_hail_mary_font(ctx, doc);
+ 	fz_try(ctx)
+ 		desc = pdf_load_font(ctx, doc, rdb, font);
+ 	fz_catch(ctx)
+@@ -794,6 +796,8 @@
+ 		{
+ 			fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
+ 			fz_report_error(ctx);
++			pdf_drop_obj(ctx, *bad);
++			*bad = pdf_keep_obj(ctx, font);
+ 		}
+ 	}
+ 	if (desc == NULL)
+@@ -915,7 +919,7 @@
+ 		pdf_obj *font_size = pdf_array_get(ctx, obj, 1);
+ 		pdf_font_desc *font;
+ 		if (pdf_is_dict(ctx, font_ref))
+-			font = pdf_try_load_font(ctx, csi->doc, proc->rstack, font_ref, csi->cookie);
++			font = pdf_try_load_font(ctx, csi->doc, proc->rstack, font_ref, csi->cookie, &csi->bad_font);
+ 		else
+ 			font = pdf_load_hail_mary_font(ctx, csi->doc);
+ 		fz_try(ctx)
+@@ -1407,7 +1411,7 @@
+ 			pdf_font_desc *font;
+ 			fontobj = pdf_lookup_resource(ctx, proc->rstack, PDF_NAME(Font), csi->name);
+ 			if (pdf_is_dict(ctx, fontobj))
+-				font = pdf_try_load_font(ctx, csi->doc, proc->rstack, fontobj, csi->cookie);
++				font = pdf_try_load_font(ctx, csi->doc, proc->rstack, fontobj, csi->cookie, &csi->bad_font);
+ 			else
+ 				font = pdf_load_hail_mary_font(ctx, csi->doc);
+ 			fz_try(ctx)
+@@ -1832,6 +1836,7 @@
+ 		fz_defer_reap_end(ctx);
+ 		fz_drop_stream(ctx, stm);
+ 		pdf_clear_stack(ctx, &csi);
++		pdf_drop_obj(ctx, csi.bad_font);
+ 		pdf_lexbuf_fin(ctx, &buf);
+ 	}
+ 	fz_catch(ctx)
+@@ -1956,6 +1961,7 @@
+ 			pdf_drop_obj(ctx, pdf_processor_pop_resources(ctx, proc));
+ 		fz_drop_stream(ctx, stm);
+ 		pdf_clear_stack(ctx, &csi);
++		pdf_drop_obj(ctx, csi.bad_font);
+ 		pdf_lexbuf_fin(ctx, &buf);
+ 	}
+ 	fz_catch(ctx)

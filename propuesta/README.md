@@ -1,31 +1,40 @@
-# Propuesta para pdf-arena (borrador, sin enviar)
+# Añade Lema v0.1.0, motor en C con MuPDF de reserva (AGPL-3.0)
 
-Nada de esto se ha publicado. Falta, y lo decide quien firma: el repositorio público, la etiqueta, el autor y abrir el PR.
+Texto del PR. Los cambios: la ficha `medir/contrincantes/lema.json`, la receta en `compilar()`, el párrafo en `TEXTO_LECTORES` y la misma línea en el `README.md`.
 
-## Ficha: `medir/contrincantes/lema.json`
+Añade [Lema](https://github.com/CarlosCaoLopez/lema) (AGPL-3.0, etiqueta `v0.1.0`), un motor de PDF en C con MuPDF 1.28.7 de reserva. De MuPDF usa también la lectura del
+fichero, los objetos y las fuentes. El intérprete, el descompresor en paralelo, el pintado y las rutas rápidas son propios.
 
-La de `adaptador/lema.json`, más `"autor"` y `"repo"` cuando existan. El nombre «Lema» es provisional: solo aparece en esa ficha, en el `Makefile`
-y en `adaptador/principal.c`.
+### Cómo se compila
 
-## Receta, para `compilar()` de `medir/arena.py`
+`compilar()` clona la etiqueta en `lectores/lema`, ejecuta `terceros/mupdf.sh` (baja MuPDF de mupdf.com, comprueba su SHA-256, le aplica cinco parches y lo compila) y `make`.
+Solo hacen falta un compilador de C, `make`, `patch` y `curl`. Con ASan: `ASAN=1 terceros/mupdf.sh .trabajo && make asan`, que deja `lema-asan`.
 
-    git clone --branch ETIQUETA --depth 1 REPO fuentes/lema
-    cd fuentes/lema && terceros/mupdf.sh .trabajo && make && cp lema ../../lectores/bin/lema
+### Lo que prefiero contar antes de que lo encuentres
 
-Con ASan, para `estabilidad.py --asan`: `ASAN=1 terceros/mupdf.sh .trabajo && make asan`, y `lema-asan` va a `lectores/bin-asan/lema`.
-MuPDF se baja de mupdf.com y se comprueba su SHA-256. Si la arena prefiere su propio tar: `MUPDF_TAR=fichero`.
+- **Enigma:** si una función de tipo 4 es una cadena de rondas de polinomios módulo un entero, se calcula con aritmética vectorial. Se reconoce por su forma algebraica.
+- **Guiones:** los que miden mucho menos que un píxel se pintan con su proporción de tinta.
+- **Ovillo:** se dibuja contando vueltas, no con el modelo `1 − exp(−área)` de la referencia; por eso queda a entre 5 y 7 niveles de ella. Pasa los tres testigos.
+- **Es aproximado:** la cobertura son 16 líneas por fila (4 en rellenos con más de 64 cruces por píxel), y los grupos repetidos se guardan dibujados y se remuestrean.
+- Ninguna ruta mira nombres, semillas ni comentarios. Cada una comprueba su condición y, si no se cumple, sigue el camino normal. Se apagan con `MOTOR_SIN`.
+- En Lean 4 están demostradas parte de esas condiciones. El resto del C está probado, no demostrado.
 
-## Párrafo
+### Comprobado antes de abrir el PR
 
-Lema es un motor en C (AGPL-3.0) con MuPDF 1.28.7 de reserva; de MuPDF usa también la lectura del fichero, los objetos y las fuentes. Antes del
-reloj solo crea los hilos y los contextos: el PDF se abre con el reloj en marcha. Tiene rutas rápidas para rachas de puntos, polinomios iterados
-módulo p, recortes circulares encadenados, árboles de páginas en cadena, rellenos con cientos de miles de aristas, imágenes que se reducen sin
-guardarse, mallas en retícula, funciones con bloques repetidos y
-contenidos muy largos, que se interpretan por trozos en paralelo. Cada una comprueba una propiedad de los datos y, si no se cumple, sigue el
-camino normal; ninguna mira nombres, semillas ni comentarios, y todas se pueden apagar con `MOTOR_SIN`. En Lean 4 están demostrados el cosido
-del inflado por trozos, la forma normal de las rondas, la búsqueda en la cadena de páginas, el orden de pintado, el
-recorte por convexos y el estado gráfico con el que empieza cada trozo; el
-resto del C está probado, no demostrado. Es aproximado: la cobertura (16 líneas por fila; 4 en rellenos con más de 64 cruces por píxel; 64 muestras en puntos
-y recortes, 9 en la malla), los grupos repetidos, que se guardan ya dibujados y se remuestrean, y los guiones mucho menores que un píxel, que se
-pintan con su proporción de tinta. El ovillo se dibuja contando vueltas, no con el modelo `1 − exp(−área)` de la referencia, y por eso queda a entre
-5 y 7 niveles de ella. No usa Metal. Está hecho y medido en Linux x86-64; **en un Mac no se ha compilado ni medido**.
+En un Ryzen 7 4800HS con Linux, con la arena en `eb1f389` y la semilla 946261166 (1008 px):
+
+- **16 de 16 sesiones.** Fidelidad 0,959; todos los testigos, bien.
+- **Conformidad,** 56 de 56. **Estabilidad,** 29 casos y 150 de 150 del fuzzing, también con ASan y UBSan.
+- **Interactividad,** 0,946.
+- 33.651 mutaciones propias con ASan y UBSan, sin caídas ni cuelgues, con el binario anterior a los dos últimos retoques.
+
+**No se ha medido en un Mac.**
+
+El motor se ha escrito con ayuda de Claude (Claude Code).
+
+---
+
+- [ ] Este código es mío, o tengo permiso para aportarlo, y entra bajo la licencia MIT del repo. (Lo añadido aquí; el motor sigue en su repositorio con AGPL-3.0.)
+- [x] Si usa código o librerías de otros, digo cuáles y con qué licencia. (MuPDF 1.28.7, AGPL-3.0, con las bibliotecas que trae; `NOTICE` lo detalla.)
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

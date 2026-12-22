@@ -110,7 +110,9 @@ void *pide(Memoria *m, size_t n) {
 }
 // Con páginas de 2 MB, si varios hilos estrenan la misma a la vez, cada uno pone a cero una entera y sobran todas menos una: medidas/memoria.md.
 typedef struct { volatile char *p; size_t n; } Nueva; enum { DOS_MB = 2 << 20 };
+#ifdef MADV_HUGEPAGE
 static void toca(void *v, int i, int hilo) { const Nueva *c = v; (void)hilo; const size_t a = (size_t)i * DOS_MB; if (a < c->n) c->p[a] = 0; }
+#endif
 void estrena_entre(void *p, size_t n) {
 #ifdef MADV_HUGEPAGE
     const size_t sobra = (DOS_MB - (uintptr_t)p % DOS_MB) % DOS_MB; if (n < 4 * (size_t)DOS_MB) return;

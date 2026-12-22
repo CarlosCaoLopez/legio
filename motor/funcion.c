@@ -314,7 +314,12 @@ static void corre(const Trozo *t, Lote *r, int m) {
     m = (m + 7) & ~7;
     for (size_t i = 0; i < t->ni; i++) {
         const Ins s = t->ins[i]; double *d = __builtin_assume_aligned(r[s.d], 64); const double *a = __builtin_assume_aligned(r[s.a], 64), *b = __builtin_assume_aligned(r[s.b], 64), *c = __builtin_assume_aligned(r[s.c], 64);
-        #define CADA(e) _Pragma("GCC ivdep") for (int k = 0; k < (m & ~7); k++) d[k] = (e); break
+        #ifdef __clang__
+        #define SIN_CRUCES _Pragma("clang loop vectorize(assume_safety)")
+        #else
+        #define SIN_CRUCES _Pragma("GCC ivdep")
+        #endif
+        #define CADA(e) SIN_CRUCES for (int k = 0; k < (m & ~7); k++) d[k] = (e); break
         switch (s.op) {
         case F_ADD: CADA(a[k] + b[k]);
         case F_MUL: CADA(a[k] * b[k]);

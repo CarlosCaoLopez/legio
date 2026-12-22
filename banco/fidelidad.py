@@ -30,15 +30,15 @@ for pdf, nombre, pags in arena.SESIONES:
     if a.casos and pdf not in a.casos:
         continue
     ruta, pre = f'out/singularidad_{pdf}.pdf', f'{a.sal}/{pdf}'
-    s, real = [], 0
+    s, real, sem = [], 0, arena.semilla_de(pdf)
+    lado = arena.LADO = arena._generar().lado_ronda(sem)     # 992 o 1008 según la ronda; 1000 en las de antes
     if not a.no_dibujes:
         for n in pags:
             if os.path.exists(f'{pre}_p{n}.ppm'): os.remove(f'{pre}_p{n}.ppm')
         t = time.time()
-        r = subprocess.run([a.binario, ruta, '1000', pre, *map(str, pags)], capture_output=True, text=True)
+        r = subprocess.run([a.binario, ruta, str(lado), pre, *map(str, pags)], capture_output=True, text=True)
         real = time.time() - t
         s = [json.loads(x) for x in r.stdout.splitlines()]
-    sem = arena.semilla_de(pdf)
     for n in pags:
         img = f'{pre}_p{n}.ppm'
         if not os.path.exists(img):

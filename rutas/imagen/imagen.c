@@ -60,7 +60,7 @@ void capa_imagen(Motor *M, const Pintura *p, Capa *c) {
     cronica("imagen: %d x %d sin guardar", O.w, O.h);
     const int nh = hilos_cuantos(); const size_t na = (size_t)O.cw * (size_t)O.ch * (size_t)O.nc * 4 + 64; O.ac = pide(&M->M, (size_t)nh * 8); O.tmp = pide(&M->M, (size_t)nh * 8);
     for (int i = 0; i < nh; i++) { O.ac[i] = pide0(&M->M, na); O.tmp[i] = pide0(&M->M, (size_t)(O.cw + 4) * (size_t)O.nc * 4); }
-    const int64_t n = inflar_a(z, nz, trozo, &O, O.fila * (uint64_t)h + 4096);
+    const int64_t n = inflar_a(z, nz, trozo, &O, O.fila * (uint64_t)h + 4096, INFLAR_TROZO);
     if (n < 0 || (uint64_t)n < O.fila * (uint64_t)h) FALLA("imagen que no se infla entera");
     double x0 = m.e, x1 = m.e + m.a, y0 = m.f, y1 = m.f + m.d; if (x0 > x1) { const double t = x0; x0 = x1; x1 = t; } if (y0 > y1) { const double t = y0; y0 = y1; y1 = t; }
     for (int y = 0; y < c->h; y++) for (int x = 0; x < c->w; x++) {

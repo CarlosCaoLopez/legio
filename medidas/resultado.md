@@ -6,29 +6,29 @@ máquina; GoodhartPDF, KriptaPDF y Teseo no se han medido.
 
 ## Tiempos (semilla 777001, página a 1000 px, ms)
 
-Rama `bloques`, 11 tomas alternadas con `d5a02ec`, con la máquina libre (98-99 % parada antes y después). Contra esa versión gana en 14 de 17 casos y
-empata en 3 (enigma, firmamento, babel p. 2). Con la máquina en uso los números suben: `bandas.md`.
+Rama `gigante`, 9 tomas alternadas con `2a9e585`, con la máquina libre (98-99 % parada antes y después). Gana en abismo (1,44×), helipuerto (1,86×), cebolla, fractal,
+ovillo y pergamino (1,06-1,08×), y empata en lo demás. Con la máquina en uso los números suben: `bandas.md`.
 
 Lema: tomas alternadas, un proceso por toma, 9 o más; todas en `tiempos.jsonl`. MuPDF: **una sola toma**, sirve para el orden de magnitud.
 
 | Prueba | Lema, mínimo | Lema, mediana | MuPDF aquí | Objetivo del plan (M1 Pro) |
 |---|---|---|---|---|
-| gigapixel | 2166 | 2288 | 25 000 | 1200 |
-| enigma | 812 | 817 | 286 000 | 280 (con GPU) |
-| helipuerto | 775 | 784 | 21 000 | 220 |
-| abismo | 907 | 919 | 17 300 | 190 |
-| cebolla | 255 | 261 | error | 90 |
-| infinito p. 982335 | 990 | 994 | 202 000 | 85 |
-| infinito p. 999999 | 939 | 945 | 252 000 | 85 |
-| infinito p. 1 | 840 | 846 | 73 800 | igualar 28 |
-| malla | 848 | 862 | 17 800 | 115 |
-| ovillo | 743 | 781 | más de 300 000 | 50 |
-| firmamento | 434 | 455 | 171 600 | 50 |
-| oraculo | 169 | 171 | 104 600 | igualar 6,5 |
-| fractal | 328 | 333 | más de 300 000 | igualar 9,6 |
-| babel p. 1 / p. 2 | 45 / 126 | 46 / 127 | más de 300 000 | igualar 3,5 / 13 |
+| gigapixel | 2275 | 2286 | 25 000 | 1200 |
+| enigma | 739 | 774 | 286 000 | 280 (con GPU) |
+| helipuerto | 416 | 423 | 21 000 | 220 |
+| abismo | 637 | 642 | 17 300 | 190 |
+| cebolla | 243 | 246 | error | 90 |
+| infinito p. 982335 | 961 | 977 | 202 000 | 85 |
+| infinito p. 999999 | 928 | 933 | 252 000 | 85 |
+| infinito p. 1 | 839 | 845 | 73 800 | igualar 28 |
+| malla | 870 | 879 | 17 800 | 115 |
+| ovillo | 717 | 737 | más de 300 000 | 50 |
+| firmamento | 462 | 463 | 171 600 | 50 |
+| oraculo | 170 | 173 | 104 600 | igualar 6,5 |
+| fractal | 309 | 314 | más de 300 000 | igualar 9,6 |
+| babel p. 1 / p. 2 | 47 / 128 | 49 / 130 | más de 300 000 | igualar 3,5 / 13 |
 | guiones | 12,2 | 12,3 | 450 | igualar 1,7 |
-| pergamino p. 1 | 5,6 | 5,6 | – | – |
+| pergamino p. 1 | 5,2 | 5,2 | – | – |
 
 Los tiempos de aquí van de 1,8 a 35 veces por encima del objetivo. Una parte es la máquina, pero no se sabe cuánta: que en un M1 Pro se
 alcancen esos objetivos es una hipótesis sin medir, y con distancias de 10 veces o más no es probable sin seguir trabajando.
@@ -57,17 +57,18 @@ Las reservadas se midieron con `fa4e053`. El arreglo posterior del lector de nú
 | Eje | Valor aquí | De dónde sale |
 |---|---|---|
 | Rendimiento | 1 | 16 de 16 sesiones terminadas |
-| Interactividad | 0,92 | 5 tomas, las 5 iguales, con la máquina libre |
-| Fidelidad | 0,961 | semilla 777001; en las reservadas, 0,952-0,961 |
-| Estabilidad | 1 | 27 de 27, también con ASan |
+| Interactividad | 0,946 | 5 tomas con la máquina libre: de 0,941 a 0,947 |
+| Fidelidad | 0,959 | semilla 946261166 a 1008 px, 14 sesiones |
+| Estabilidad | 1 | 29 casos y 150 de 150 mutaciones |
 | Conformidad | 1 | 56 de 56 |
-| **Media** | **0,976** | |
+| **Media** | **0,981** | mediana de 5 tomas; de 0,9800 a 0,9812 |
 
-**La puerta de la fase 7 pide 98 % y aquí no se cumple.** Faltan 0,4 puntos. La interactividad podría subir en un M1 Pro (es una hipótesis); la fidelidad no
-depende de la máquina: casi toda la que falta es del ovillo (nota 0,686), que aquí se dibuja exacto y en la referencia es un modelo. En la
-interactividad, lo que falta es el gigante: 0,9 s frente a los 0,3 s de la nota máxima.
+Es la arena del 22-12-2026 (`eb1f389`), con una semilla al azar. Con la de antes y la semilla 777001 (fidelidad 0,961), 10 tomas dan de 0,9820 a 0,9826.
 
-- Interactividad: scroll 2 ms, salto 5-6, zoom 12, gigante 908-918. MuPDF aquí: 0,38.
+**La puerta de la fase 7 pide 98 % y en esta máquina se cumple, por una o dos décimas.** Una de las 5 tomas da 0,97996. En el M1 Pro de la arena es una hipótesis. Lo que
+más falta es el ovillo (nota 0,641), que aquí se dibuja exacto y en la referencia es un modelo, y el gigante: 0,7 s frente a los 0,3 s de la nota máxima.
+
+- Interactividad: scroll 1,8 ms, salto 5-10, zoom 11, gigante 693-734.
 - En una versión anterior, una toma suelta, la primera tras la batería, dio 0,61 (salto 107 ms). No se repitió en las 8 siguientes. `salto` es una sola toma en frío; lo más
   probable es la caché de disco, **sin comprobar**.
 - MuPDF tal cual, aquí: 8 sesiones de 16, 55 de 56 y 27 de 27.

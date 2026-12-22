@@ -9,7 +9,9 @@ enum Op {
     O_BMC, O_BDC, O_EMC, O_MP, O_DP, O_PUNTOS, O_OTRO
 };
 // `txt`: algún operando no es un número; entonces num trae [desde, hasta) en el texto y no los valores.
-typedef struct { uint8_t op, txt; uint32_t n; } Orden;
+// `n`: cuántos operandos, o cuántos puntos hay en O_PUNTOS. Son decenas de millones: 4 bytes cada una.
+enum { ORDEN_MAX = (1 << 23) - 1 };
+typedef struct { uint32_t op : 8, txt : 1, n : 23; } Orden;
 typedef struct {
     Orden *o; size_t no, co; double *num; size_t nn, cn; float *pt; size_t np, cp;   // malloc
     size_t ini, fin; int mal, coment, sabe; const char *porque; uint8_t *dest, *texto; struct Vivero *viv;   // dest: si no es NULL, ahí se copian los operandos de texto

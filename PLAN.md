@@ -98,18 +98,18 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 
 | Prueba | Mejor hoy | Suelo de hoy | Presupuesto | Objetivo | Aquí, Ryzen (mín. / mediana) |
 |---|---|---|---|---|---|
-| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2166 / 2288 |
-| enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 812 / 817, sin GPU |
-| helipuerto | 352 | 255 | 150-240 | **220** | 775 / 784 |
-| abismo | 339 | 253 | 135-210 | **190** | 907 / 919 |
-| cebolla | 195 | 135 | 45-90 | **90** | 255 / 261 |
-| infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 990 / 994; p. 999999: 939 / 945 |
-| malla | 133 | 99 | 95-140 | **115** | 848 / 862 |
-| ovillo | 79 | 48 | 25-45 con estimador | **50** | 743 / 781, exacto |
-| firmamento | 68 | 54 | sin calcular | **50** | 434 / 455 |
-| infinito p. 1 (abrir + página) | 28 | | mandan la rampa y los hilos | igualar | 840 / 846 |
-| oraculo, fractal, babel, guiones | 6,5 · 9,6 · 3,5 y 13 · 1,7 | | mandan la rampa y los hilos | igualar | 169 / 171 · 328 / 333 · 45 / 46 y 126 / 127 · 12 / 12 |
-| pergamino: pasar / primera / 4000 px | 1,3 / 3,8 / 8,6 | | umbral de la nota: 2 / 10 / 15 | **≤ 2 / 10 / 15** | 2 / 5-6 / 12 |
+| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2275 / 2286 |
+| enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 739 / 774, sin GPU |
+| helipuerto | 352 | 255 | 150-240 | **220** | 416 / 423 |
+| abismo | 339 | 253 | 135-210 | **190** | 637 / 642 |
+| cebolla | 195 | 135 | 45-90 | **90** | 243 / 246 |
+| infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 961 / 977; p. 999999: 928 / 933 |
+| malla | 133 | 99 | 95-140 | **115** | 870 / 879 |
+| ovillo | 79 | 48 | 25-45 con estimador | **50** | 717 / 737, exacto |
+| firmamento | 68 | 54 | sin calcular | **50** | 462 / 463 |
+| infinito p. 1 (abrir + página) | 28 | | mandan la rampa y los hilos | igualar | 839 / 845 |
+| oraculo, fractal, babel, guiones | 6,5 · 9,6 · 3,5 y 13 · 1,7 | | mandan la rampa y los hilos | igualar | 170 / 173 · 309 / 314 · 47 / 49 y 128 / 130 · 12 / 12 |
+| pergamino: pasar / primera / 4000 px | 1,3 / 3,8 / 8,6 | | umbral de la nota: 2 / 10 / 15 | **≤ 2 / 10 / 15** | 1,8 / 5-10 / 11 |
 
 > **Estado:** la última columna es de un Ryzen 7 4800HS. **Ningún objetivo está validado**: son para un M1 Pro y no se ha medido en ninguno (`medidas/resultado.md`).
 
@@ -235,7 +235,7 @@ Una por sesión, en el orden del apartado 8: primero las que estrenan cimientos 
 5. El tiempo del apartado 5, con `banco/tiempos.py`. En `rondas`, 900 ms: los 280 llegan con la GPU, en la fase 6.
 6. El corpus que no es de la arena no cambia.
 
-> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico` y `discontinua`. El punto 5 no se puede juzgar sin un M1. `Caja.lean` y `Disco.lean`, demostrados sobre enteros (el redondeo del `float`, no). `Guion.lean` da la cota de `discontinua`. Sin demostrar: la de `mosaico`. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
+> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico` y `discontinua`. El punto 5 no se puede juzgar sin un M1. `Caja.lean` y `Disco.lean`, demostrados sobre enteros (el redondeo del `float`, no). `Guion.lean` da la cota de `discontinua`. `Mosaico.lean`, la de `mosaico`, y `Corrido.lean`, leer el contenido según se descomprime. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
 
 ### Fase 6. Al límite
 
@@ -260,7 +260,7 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 
 **Puerta:** el banco entero en verde y la Media calculada, ≥ 98 %.
 
-> **Estado (22-12-2026): la puerta NO se pasa.** La Media calculada aquí es 97,6 %, no 98 %: interactividad 0,92 y fidelidad 0,961; lo demás, 1. Si el ovillo tuviera nota 1, serían 98,1 %. Las 7 reservadas y la estabilidad están hechas; la metamórfica tiene 1 fallo de 5, explicado y sin cambiar el límite; y el millón de mutaciones no: se han hecho decenas de miles (`medidas/reservadas.md`).
+> **Estado (22-12-2026): el 98 % se cumple en este Ryzen; en un M1, sin medir.** Con la arena de ese día y una semilla al azar, Media 98,1 % de mediana (de 98,00 a 98,12): interactividad 0,946, fidelidad 0,959 y lo demás, 1. La metamórfica tiene 1 fallo de 5, explicado y sin cambiar el límite. **El millón de mutaciones no se ha hecho**: se decidió pararlas para publicar. La última tanda, 33.651 con ASan y UBSan (semilla 100), sin caídas ni cuelgues, es de justo antes de `fuentes.patch` y de los pragmas de clang (`medidas/reservadas.md`).
 
 ### Fase 8. La propuesta
 
@@ -268,7 +268,7 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 - [x] El párrafo cuenta lo que un revisor preguntaría: qué va antes del reloj, qué rutas hay y cuándo se apagan, qué es aproximado, si se usa Metal, de dónde sale cada idea ajena.
 - [ ] Firma con tu identidad. Abrir el PR lo decides tú.
 
-> **Estado:** borrador en `propuesta/README.md` y ficha en `adaptador/lema.json`. No hay etiqueta, repositorio público ni PR: lo decides tú.
+> **Estado:** el texto del PR, en `propuesta/README.md`; la ficha, en `adaptador/lema.json`. Publicar lo decide quien firma.
 
 ## 8. Las rutas, una a una
 
