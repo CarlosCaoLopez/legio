@@ -13,14 +13,14 @@ terceros/mupdf.sh .trabajo > "$t/mupdf" 2>&1 || { tail -30 "$t/mupdf"; exit 1; }
 ASAN=1 terceros/mupdf.sh .trabajo > "$t/mupdf" 2>&1 || { tail -30 "$t/mupdf"; exit 1; }
 make -s; make -s asan
 dice "En el código del motor no hay nada que reconozca los ficheros"
-! grep -rniE 'singularidad|semilla|fractal|gigapixel|abismo|babel|or[aá]culo|firmamento|enigma|ovillo|cebolla|pergamino|helipuerto|generar\.py|%ronda|\bpluma\b' motor rutas gen adaptador/principal.c
+if grep -rniE --include=*.c --include=*.h 'singularidad|semilla|fractal|gigapixel|abismo|babel|or[aá]culo|firmamento|enigma|ovillo|cebolla|pergamino|helipuerto|generar\.py|%ronda|\bpluma\b' motor rutas gen adaptador/principal.c; then exit 1; fi   # con `!` y set -e no fallaría
 echo "nada"
 dice "Hojas y rondas emitidas por Lean"
 cp gen/hojas.h pruebas/hojas.h; cc -O3 $cpu -Wall -Wextra pruebas/hojas.c -o "$t/hojas" -lm; "$t/hojas" | head -1 | tee "$t/h"; grep -q ': 0$' "$t/h"
 dice "Inflar por trozos contra zlib, con flujos estropeados"
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/inflar_prueba.c motor/inflar.c motor/hilos.c -o "$t/inflar" -lz -lm; "$t/inflar" -m "${MUTACIONES_Z:-10000}" 7
 dice "PDFs que rompen cada condición"
-python3 pruebas/rotos.py --guarda | tee "$t/r" | tail -1; ! grep -E "salta y no|no salta|cambia|no es |no se parece|cae" "$t/r"
+python3 pruebas/rotos.py --guarda | tee "$t/r" | tail -1   # sale con error si hay alguno mal: pipefail
 python3 pruebas/rotos.py --memoria --binario ./lema-asan > "$t/r" || { cat "$t/r"; exit 1; }; tail -1 "$t/r"
 dice "Ficheros de más de 2 y de 4 GiB"
 python3 pruebas/enorme.py ./lema
