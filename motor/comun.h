@@ -55,6 +55,8 @@ _Noreturn void falla(Memoria *m, const char *motivo);     // abandona el motor p
 #define VEC(...) struct { __VA_ARGS__ *v; size_t n, cap; }
 #define EMPUJA(M, V) (*((V).n < (V).cap ? &(V).v[(V).n++] : (crece_vec((M), (void **)&(V).v, &(V).cap, (V).n, sizeof *(V).v), &(V).v[(V).n++])))
 void crece_vec(Memoria *m, void **v, size_t *cap, size_t n, size_t tam);
+// Sitio para k más, sin contarlos.
+#define HUECO(M, V, k) do { while ((V).cap - (V).n < (k)) crece_vec((M), (void **)&(V).v, &(V).cap, (V).n, sizeof *(V).v); } while (0)
 
 // ---- hilos: se crean una vez, antes de abrir nada
 typedef void (*Tarea)(void *ctx, int i, int hilo);

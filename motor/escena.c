@@ -68,6 +68,20 @@ static int de_corrido(Motor *M, pdf_obj *o, struct Leido *L) {
     const int64_t r = lee_partes(p, k, UINT64_C(4) << 30, &L->l, &L->suelta); if (r < 0) return 0;
     L->ns = r; cronica("  inflar y leer %.1f MB: %.1f ms, %zu órdenes", (double)L->l.n / 1e6, (ahora_s() - t) * 1e3, L->l.ops); return 1;
 }
+// Los flujos pequeños de una lista, inflados a la vez. Al que no quepa en lo previsto o no cuadre lo inflará MuPDF, que además lo repara.
+typedef struct { const uint8_t *z; uint8_t *sal; size_t nz, cap; int64_t n; } Chico;
+static void infla_chico(void *v, int i, int h) { Chico *c = (Chico *)v + i; (void)h; if (c->z) c->n = inflar_serie(c->z, c->nz, c->sal, c->cap); if (c->n >= 0 && c->z) memset(c->sal + c->n, 0, 64); }
+static Chico *chicos(Motor *M, pdf_obj *o, int k) {
+    Chico *c = pide0(&M->M, (size_t)k * sizeof *c + 8); int hay = 0; size_t tot = 0;
+    for (int i = 0; i < k; i++) {
+        pdf_obj *f = pdf_array_get(M->ctx, o, i); const uint8_t *z; size_t nz; c[i].n = -1;
+        if (!pdf_is_stream(M->ctx, f) || !flujo_crudo(M, f, &z, &nz) || nz > 1u << 16) continue;
+        c[i].cap = nz * 8 + 4096; if ((tot += c[i].cap) > 64u << 20) break;   // el mismo flujo puede salir cien mil veces en la lista
+        c[i].sal = pide(&M->M, c[i].cap + 64); c[i].z = z; c[i].nz = nz; hay++;
+    }
+    if (hay) reparte(k, infla_chico, c);
+    return c;
+}
 const Lexico *contenido_de(Motor *M, pdf_obj *o) {
     fz_context *ctx = M->ctx; const int num = pdf_to_num(ctx, o);
     for (size_t i = 0; num && i < M->leidos.n; i++) if (M->leidos.v[i].num == num) return &M->leidos.v[i].l;
@@ -81,10 +95,12 @@ const Lexico *contenido_de(Motor *M, pdf_obj *o) {
         else {
             const uint8_t **p = pide(&M->M, (size_t)k * sizeof *p + 8); size_t *tam = pide(&M->M, (size_t)k * 8 + 8); uint8_t **s = pide(&M->M, (size_t)k * 8 + 8); int64_t *ns = pide(&M->M, (size_t)k * 8 + 8);
             int gordo = -1; size_t antes = 0, detras = 0; const uint8_t *z = NULL; size_t nz = 0;   // uno muy grande se infla ya en su sitio: copiarlo cuesta un tercio de inflarlo
+            const Chico *ch = chicos(M, o, k);
             for (int i = 0; i < k; i++) {
                 pdf_obj *f = pdf_array_get(ctx, o, i); const uint8_t *a; size_t na; s[i] = NULL; ns[i] = -1;
                 if (gordo < 0 && pdf_is_stream(ctx, f) && flujo_crudo(M, f, &a, &na) && na > 4u << 20) { gordo = i; z = a; nz = na; tam[i] = 0; continue; }
-                p[i] = bytes_de(M, f, &tam[i], &s[i], &ns[i]); n += tam[i] + 1; if (gordo < 0) antes += tam[i] + 1; else detras += tam[i] + 1;
+                if (ch[i].n >= 0) { p[i] = ch[i].sal; tam[i] = (size_t)ch[i].n; } else p[i] = bytes_de(M, f, &tam[i], &s[i], &ns[i]);
+                n += tam[i] + 1; if (gordo < 0) antes += tam[i] + 1; else detras += tam[i] + 1;
             }
             uint8_t *d = NULL, *q;
             if (gordo >= 0) {
@@ -109,7 +125,8 @@ const Lexico *contenido_de(Motor *M, pdf_obj *o) {
 // ---- texto
 typedef struct { double x, y; } Pt;
 typedef struct { int hay; float ancho, area, x0, y0, x1, y1; int n; uint8_t *c; Pt *p; } Glifo;   // contorno en unidades de em
-struct Fuente { int num; pdf_font_desc *f; Glifo *uno; VEC(struct { int gid; Glifo g; }) otros; };
+struct Fuente { Motor *de; int num;                       // de: quien la guarda; con número, sirve para las demás páginas
+    pdf_font_desc *f; Glifo *uno; VEC(struct { int gid; Glifo g; }) otros; };
 typedef struct { Motor *M; VEC(uint8_t) c; VEC(Pt) p; Pt a; } Camino;
 static void g_m(fz_context *ctx, void *a, float x, float y) { Camino *k = a; (void)ctx; EMPUJA(&k->M->M, k->c) = 'm'; EMPUJA(&k->M->M, k->p) = k->a = (Pt){x, y}; }
 static void g_l(fz_context *ctx, void *a, float x, float y) { Camino *k = a; (void)ctx; EMPUJA(&k->M->M, k->c) = 'l'; EMPUJA(&k->M->M, k->p) = k->a = (Pt){x, y}; }
@@ -151,9 +168,10 @@ static Fuente *fuente(Motor *M, pdf_obj *res, const char *nombre) {
     fz_context *ctx = M->ctx; pdf_obj *o = pdf_dict_gets(ctx, da(M, res, "Font"), nombre);
     const int num = pdf_to_num(ctx, o);
     if (!pdf_is_dict(ctx, o)) FALLA("fuente que no está");
+    if (num && M->fijo) M = M->fijo;
     for (size_t i = 0; num && i < M->fuentes.n; i++) if (M->fuentes.v[i]->num == num) return M->fuentes.v[i];
     if (pdf_name_eq(ctx, pdf_dict_get(ctx, o, PDF_NAME(Subtype)), PDF_NAME(Type3))) FALLA("fuente Type3");
-    Fuente *F = pide0(&M->M, sizeof *F); F->num = num;
+    Fuente *F = pide0(&M->M, sizeof *F); F->num = num; F->de = M;
     pdf_resource_stack rs = {NULL, res};
     F->f = pdf_load_font(ctx, M->doc, &rs, o);
     EMPUJA(&M->M, M->fuentes) = F;
@@ -197,11 +215,12 @@ static void curva(Int *I, Pt a, Pt b, Pt c, Pt d) {
     }
     const double d1 = hypot(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y), d2 = hypot(b.x - 2 * c.x + d.x, b.y - 2 * c.y + d.y);
     const int n = entero(ceil(sqrt(0.75 * dmax(d1, d2) / 0.03)), 1, 500);
+    HUECO(&M->M, I->q, (size_t)n); Pt *restrict q = I->q.v + I->q.n; I->q.n += (size_t)n;   // sitio de una vez: así el bucle se vectoriza
     for (int i = 1; i < n; i++) {
         const double t = (double)i / n, u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t;
-        EMPUJA(&M->M, I->q) = (Pt){A * a.x + B * b.x + C * c.x + D * d.x, A * a.y + B * b.y + C * c.y + D * d.y};
+        q[i - 1] = (Pt){A * a.x + B * b.x + C * c.x + D * d.x, A * a.y + B * b.y + C * c.y + D * d.y};
     }
-    EMPUJA(&M->M, I->q) = d;
+    q[n - 1] = d;
 }
 // Aplana un path en subcaminos (I->q, I->s).
 static void aplana(Int *I, const uint8_t *c, size_t nc, const Pt *p) {
@@ -311,6 +330,16 @@ static Geo geo_segs(Int *I, int tipo) {
     return g;
 }
 static void lado(Int *I, Pt a, Pt b) { if (a.y != b.y) EMPUJA(&I->M->M, I->seg) = (Seg){(float)a.x, (float)a.y, (float)b.x, (float)b.y}; }
+static void lados(Int *I) {                               // los de todos los subcaminos, cerrados
+    HUECO(&I->M->M, I->seg, I->q.n); Seg *g = I->seg.v + I->seg.n;
+    for (size_t i = 0; i < I->s.n; i++) {
+        const struct Sub *s = &I->s.v[i]; const Pt *q = I->q.v + s->i; if (!s->n) continue;
+        Pt a = q[s->n - 1], b = q[0]; const Pt cierre[2] = {a, b};
+        for (size_t k = 1; k < s->n; k++) { a = b; b = q[k]; *g = (Seg){(float)a.x, (float)a.y, (float)b.x, (float)b.y}; g += a.y != b.y; }
+        a = cierre[0]; b = cierre[1]; if (a.y != b.y) *g++ = (Seg){(float)a.x, (float)a.y, (float)b.x, (float)b.y};
+    }
+    I->seg.n = (size_t)(g - I->seg.v);
+}
 // El relleno del path que hay. 0 si no pinta nada.
 static int relleno(Int *I, int parimpar, Geo *g) {
     double cx, cy, r, R[4];
@@ -328,7 +357,7 @@ static int relleno(Int *I, int parimpar, Geo *g) {
         if (bien) { *g = geo_cajas(I); return 1; }
         I->caj.n = 0;
     }
-    for (size_t i = 0; i < I->s.n; i++) { const struct Sub *s = &I->s.v[i]; const Pt *q = I->q.v + s->i; for (size_t k = 0; k < s->n; k++) lado(I, q[k], q[k + 1 < s->n ? k + 1 : 0]); }
+    lados(I);
     if (!I->seg.n) return 0;
     *g = geo_segs(I, I->s.n == 1 && es_convexo(I->q.v, I->s.v[0].n) ? G_AREA : parimpar ? G_PARIMPAR : G_NOCERO);
     return 1;
@@ -580,10 +609,10 @@ static void escribe(Int *I, const uint8_t *b, size_t n) {
             if (I->suelto) FALLA("glifo sin sacar");
             const int cid = pdf_lookup_cmap(F->f->encoding, cod); if (cid < 0) FALLA("código sin glifo");
             const int gid = pdf_font_cid_to_gid(ctx, F->f, cid); if (gid < 0) FALLA("código sin glifo");
-            if (corto) saca_glifo(M, F, gid, cid, G = &F->uno[cod]);
+            if (corto) saca_glifo(F->de, F, gid, cid, G = &F->uno[cod]);
             else {
                 G = NULL; for (size_t j = 0; j < F->otros.n; j++) if (F->otros.v[j].gid == gid) { G = &F->otros.v[j].g; break; }
-                if (!G) { if (F->otros.n > 4096) FALLA("demasiados glifos"); size_t j = F->otros.n; (void)EMPUJA(&M->M, F->otros); F->otros.v[j].gid = gid; saca_glifo(M, F, gid, cid, G = &F->otros.v[j].g); }
+                if (!G) { if (F->otros.n > 4096) FALLA("demasiados glifos"); size_t j = F->otros.n; (void)EMPUJA(&F->de->M, F->otros); F->otros.v[j].gid = gid; saca_glifo(F->de, F, gid, cid, G = &F->otros.v[j].g); }
             }
         }
         if (G->n && G->area > 0) {
@@ -611,7 +640,7 @@ static void escribe(Int *I, const uint8_t *b, size_t n) {
     }
     if (I->c.n) {
         Geo G; aplana(I, I->c.v, I->c.n, I->p.v); I->seg.n = 0;
-        for (size_t i = 0; i < I->s.n; i++) { const struct Sub *s = &I->s.v[i]; const Pt *q = I->q.v + s->i; for (size_t k = 0; k < s->n; k++) lado(I, q[k], q[k + 1 < s->n ? k + 1 : 0]); }
+        lados(I);
         if (I->seg.n) { G = geo_segs(I, G_NOCERO); dibuja(I, &G, 0); }
         I->c.n = I->p.n = 0;
     }

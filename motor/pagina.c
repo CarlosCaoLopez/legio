@@ -145,7 +145,7 @@ static int propio(Documento *d, int n, int lado, Imagen *im) {
     }
     fz_always(ctx) motor_suelta(M);
     fz_catch(ctx) { cronica("página %d a la reserva: %s", n, fz_caught_message(ctx)); fz_ignore_error(ctx); bien = 0; }
-    if (d->fijo && (!bien || d->fijo->M.total > (size_t)256 << 20)) { motor_suelta(d->fijo); free(d->fijo); d->fijo = NULL; }   // a medias, o demasiado
+    if (d->fijo && (!bien || d->fijo->M.total > (size_t)256 << 20 || d->fijo->fuentes.n > 64)) { motor_suelta(d->fijo); free(d->fijo); d->fijo = NULL; }   // a medias, o demasiado
     free(M);
     return bien;
 }
