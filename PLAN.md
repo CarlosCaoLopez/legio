@@ -235,7 +235,7 @@ Una por sesión, en el orden del apartado 8: primero las que estrenan cimientos 
 5. El tiempo del apartado 5, con `banco/tiempos.py`. En `rondas`, 900 ms: los 280 llegan con la GPU, en la fase 6.
 6. El corpus que no es de la arena no cambia.
 
-> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico` y `discontinua`. El punto 5 no se puede juzgar sin un M1. Sin demostrar: `Caja.lean`, `Disco.lean` y las cotas de `mosaico` y `discontinua`. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
+> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico` y `discontinua`. El punto 5 no se puede juzgar sin un M1. `Caja.lean` y `Disco.lean`, demostrados sobre enteros (el redondeo del `float`, no). `Guion.lean` da la cota de `discontinua`. Sin demostrar: la de `mosaico`. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
 
 ### Fase 6. Al límite
 
@@ -305,7 +305,7 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 - **Algoritmo:** sustituir la marca y sumar en la casilla de destino en la misma pasada, con una tabla de 64 KB por trozo. La imagen descomprimida no se escribe nunca. Filtro de caja exacto con sumas enteras por trozos, que se juntan en los bordes.
 - **Lo que sobra de otros:** en la GPU, el inflado dio un tercio que en la CPU; las tablas con parejas de literales no ayudan (medido por Teseo).
 - **La rompen:** bloques sin comprimir o de tabla fija, predictor PNG, un comienzo de bloque falso.
-- **Por demostrar:** `Caja.lean`, la suma por trozos sin desbordar.
+- **Demostrado:** `Caja.lean`, la suma por trozos sin desbordar.
 
 ### 8.5 `recortes` (cebolla)
 
@@ -340,7 +340,7 @@ Un path de un millón de aristas con todo más fino que un píxel. Unas 200 aguj
 - **Condición:** todos los bloques tienen la misma forma normal. Uno solo distinto y va por el camino general.
 - **Algoritmo:** iterar con detección de ciclo por igualdad de bits. En las zonas interiores, un certificado de que la órbita no escapa: un disco que vuelve dentro de sí mismo, con el error de redondeo sumado.
 - **No hagas:** rellenar un bloque porque su borde no escapa. El firmamento está hecho para cazar eso.
-- **Por demostrar:** `Disco.lean`. Hasta entonces, el certificado está probado, no demostrado.
+- **Demostrado:** `Disco.lean`, sobre enteros. El margen de 0,002 px por el `float` está probado, no demostrado.
 
 ### 8.9 `reticula` (malla)
 
