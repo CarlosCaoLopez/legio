@@ -2,13 +2,15 @@
 // hay nada en común. Lo que queda debajo de algo opaco que llena la banda no se pinta (Oclusion.rapido_correcto).
 #include "motor.h"
 
-enum { ALTO = 32, SUB = 16, CACHE = 8 };
+enum { ALTO = 32, SUB = 16 };
 typedef struct { int x0, y0, x1, y1; } Zona;
 typedef struct { float x; int d; } Cruce;
-// Lo de cada hilo. acu: diferencias por fila; cob: cobertura de la pieza; rec: recortes ya multiplicados.
+// Lo de cada hilo. acu: diferencias por fila; cob: cobertura de la pieza; niv: recortes abiertos, de fuera adentro.
+typedef struct { int32_t id; int x0, x1, muertos; size_t par; } Nivel;
+typedef struct { uint32_t i; float m, v[4]; } Borde;
 typedef struct {
     float *acu, *cob, *lin, *bl; int w, h; Cruce *cr; size_t ccr;
-    struct { int32_t id; int uso, x0, x1, todo; float *p; } rec[CACHE]; int reloj, banda;
+    Nivel *niv; size_t nn, cn; Borde *par; size_t np, cp; float *sop; int32_t *mue;   // sop: 1 si los recortes abiertos dejan ver el píxel, 0 si no; mue: el nivel que lo apagó
     float *sum, *tot, *res;                               // piezas seguidas del mismo color: suma, cobertura total y lo que dejan pasar
 } Taller;
 
@@ -147,34 +149,40 @@ static void cubre(Taller *T, const Geo *g, Zona z, float *cob, int paso) {
 }
 
 // ---- recortes de una banda
-static int recorte_de(Taller *T, const Lista *L, int32_t id, Zona b) {
-    int32_t cad[64]; const int w = T->w, h = b.y1 - b.y0; T->reloj++;
-    for (int i = 0; i < CACHE; i++) if (T->rec[i].id == id) { T->rec[i].uso = T->reloj; return i; }
-    // del más hondo hacia fuera hasta uno que ya esté; de 64 en 64 para no guardar cadenas enormes
-    int k = 0, base = -1; int32_t q = id;
-    while (q >= 0 && base < 0) { for (int i = 0; i < CACHE; i++) if (T->rec[i].id == q) base = i; if (base >= 0) break; if (k < 64) cad[k++] = q; else { memmove(cad, cad + 1, 63 * sizeof *cad); cad[63] = q; } q = L->c.v[q].padre; }
-    int s = -1; for (int i = 0; i < CACHE; i++) if (i != base && (s < 0 || T->rec[i].uso < T->rec[s].uso)) s = i;
-    // Multiplicar es conmutativo: se aplican de dentro afuera, sin guardar la cadena.
-    int x0 = 0, x1 = w, todo = 1; float *p = T->rec[s].p;
-    if (base >= 0) { x0 = T->rec[base].x0; x1 = T->rec[base].x1; todo = T->rec[base].todo; if (!todo && x0 < x1) memcpy(p, T->rec[base].p, (size_t)w * (size_t)h * sizeof(float)); T->rec[base].uso = T->reloj; }
-    const int32_t fin = base >= 0 ? T->rec[base].id : -1;
-    for (int32_t r = id; r >= 0 && r != fin && x0 < x1; r = L->c.v[r].padre) {
-        const Geo *g = &L->c.v[r].g;
-        if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = g->v; if (c->x0 <= 0 && c->x1 >= (float)w && c->y0 <= (float)b.y0 && c->y1 >= (float)b.y1 && c->dens >= 1) continue; }
-        const Zona z = corta(zona_de(g, w, b.y1), (Zona){x0, b.y0, x1, b.y1});
-        if (vacia(z)) { x0 = x1 = 0; break; }
-        cubre(T, g, z, T->cob, w);
-        if (todo) for (int y = 0; y < h; y++) for (int x = z.x0; x < z.x1; x++) p[y * w + x] = 0;
-        for (int y = z.y0; y < z.y1; y++) {
-            float *d = p + (y - b.y0) * w + z.x0; const float *c = T->cob + (y - z.y0) * w;
-            if (todo) memcpy(d, c, (size_t)(z.x1 - z.x0) * sizeof(float)); else for (int x = 0; x < z.x1 - z.x0; x++) d[x] *= c[x];
+// Lo de dentro de un recorte es un grupo: se pinta con sí o no por píxel y, al salir, los del borde se mezclan una sola vez con lo que
+// había al entrar. Multiplicar la cobertura en cada relleno dejaría ver el fondo tantas veces como piezas haya.
+static int crece(void **p, size_t *cap, size_t n, size_t t) { if (n < *cap) return 1; const size_t c = *cap * 2 + 256; void *q = realloc(*p, c * t); if (!q) return 0; *p = q; *cap = c; return 1; }
+static void sale(Taller *T, float *lz, Zona b) {
+    const Nivel *n = &T->niv[--T->nn]; const int w = T->w, h = b.y1 - b.y0; const int32_t yo = (int32_t)T->nn + 1;
+    for (size_t k = n->par; k < T->np; k++) { const Borde *q = &T->par[k]; float *d = lz + (size_t)q->i * 4; for (int j = 0; j < 4; j++) d[j] = q->v[j] + (d[j] - q->v[j]) * q->m; }
+    T->np = n->par;
+    if (n->muertos) for (int y = 0; y < h; y++) { int32_t *m = T->mue + y * w; float *s = T->sop + y * w; for (int x = n->x0; x < n->x1; x++) { const int si = m[x] == yo; s[x] = si ? 1 : s[x]; m[x] = si ? 0 : m[x]; } }
+}
+static void entra_en(Taller *T, const float *lz, const Geo *g, int32_t id, Zona b) {
+    const int w = T->w, h = b.y1 - b.y0; int x0 = 0, x1 = w; if (T->nn) { x0 = T->niv[T->nn - 1].x0; x1 = T->niv[T->nn - 1].x1; }
+    Nivel *n = &T->niv[T->nn++]; const int32_t yo = (int32_t)T->nn; *n = (Nivel){id, x0, x1, 0, T->np}; if (x0 >= x1 || g->tipo == G_TODO) return;
+    if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = g->v; if (c->x0 <= (float)x0 && c->x1 >= (float)x1 && c->y0 <= (float)b.y0 && c->y1 >= (float)b.y1 && c->dens >= 1) return; }
+    const Zona z = corta(zona_de(g, w, b.y1), (Zona){x0, b.y0, x1, b.y1}); if (vacia(z)) { n->x0 = n->x1 = 0; return; }
+    cubre(T, g, z, T->cob, w); n->x0 = z.x0; n->x1 = z.x1;
+    for (int y = 0; y < h; y++) {
+        int32_t *m = T->mue + y * w; float *s = T->sop + y * w; const int fuera = y + b.y0 < z.y0 || y + b.y0 >= z.y1; const float *c = T->cob + (y + b.y0 - z.y0) * w - z.x0;
+        for (int x = z.x0; x < z.x1; x++) {
+            const float a = fuera ? 0 : c[x]; if (a >= 0.999f || s[x] == 0) continue;
+            if (a > 0.001f && crece((void **)&T->par, &T->cp, T->np, sizeof(Borde))) { const uint32_t i = (uint32_t)(y * w + x); Borde *q = &T->par[T->np++]; q->i = i; q->m = a; memcpy(q->v, lz + (size_t)i * 4, 16); }
+            else if (a < 0.5f) { s[x] = 0; m[x] = yo; n->muertos = 1; }
         }
-        if (!todo) for (int y = b.y0; y < b.y1; y++) if (y < z.y0 || y >= z.y1) memset(p + (y - b.y0) * w + z.x0, 0, (size_t)(z.x1 - z.x0) * sizeof(float));
-        todo = 0; x0 = z.x0; x1 = z.x1;
     }
-    (void)cad;
-    T->rec[s].id = id; T->rec[s].uso = T->reloj; T->rec[s].x0 = x0; T->rec[s].x1 = x1; T->rec[s].todo = todo;
-    return s;
+}
+// Deja abiertos justo los recortes de `id`. Un recorte siempre va detrás de su padre en la lista, y con eso basta para ver quién sobra.
+static const Nivel *entra(Taller *T, const Lista *L, float *lz, int32_t id, Zona b) {
+    static const Nivel nada = {-1, 0, 0, 0, 0}; int32_t p = id; size_t k = 0;
+    while (T->nn && T->niv[T->nn - 1].id != p) { if (T->niv[T->nn - 1].id > p) sale(T, lz, b); else { p = L->c.v[p].padre; k++; } }
+    if (!T->nn) for (; p >= 0; p = L->c.v[p].padre) k++;
+    if (id < 0) return NULL;
+    while (T->nn + k >= T->cn) if (!crece((void **)&T->niv, &T->cn, T->cn, sizeof(Nivel))) return &nada;
+    p = id; for (size_t j = T->nn + k; j-- > T->nn; p = L->c.v[p].padre) T->niv[j].id = p;
+    while (k--) { const int32_t q = T->niv[T->nn].id; entra_en(T, lz, &L->c.v[q].g, q, b); }
+    return &T->niv[T->nn - 1];
 }
 
 // ---- mezcla: ISO 32000-1, 11.3
@@ -298,8 +306,8 @@ static Zona visible(const Geo *g, Zona z, int *llena) {
 // píxel no suman más de 1, no se pisan y lo exacto es la suma. Si se pisan, lo mismo que mezclarlas en orden: 1 - prod(1 - a).
 static int casan(const Dib *a, const Dib *b) { return a->pint < 0 && b->pint < 0 && !a->modo && !b->modo && a->clip == b->clip && a->masc == b->masc && !memcmp(a->rgb, b->rgb, 12); }
 static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t *ix, size_t n, uint32_t desde) {
-    const Lista *L = o->L; const int w = L->w, h = B.y1 - B.y0; const Dib *d0 = &L->d.v[ix[0]]; size_t k = 0; int r = -1, y0 = B.y1, y1 = B.y0, x0 = w, x1 = 0; Zona Z = B; (void)desde;
-    if (d0->clip >= 0) { r = recorte_de(T, L, d0->clip, B); Z.x0 = T->rec[r].x0; Z.x1 = T->rec[r].x1; if (T->rec[r].todo) r = -1; }
+    const Lista *L = o->L; const int w = L->w, h = B.y1 - B.y0; const Dib *d0 = &L->d.v[ix[0]]; size_t k = 0; int y0 = B.y1, y1 = B.y0, x0 = w, x1 = 0; Zona Z = B; (void)desde;
+    const Nivel *r = entra(T, L, lz, d0->clip, B); if (r) { Z.x0 = r->x0; Z.x1 = r->x1; }
     for (; k < n && casan(d0, &L->d.v[ix[k]]); k++) {
         const Dib *d = &L->d.v[ix[k]]; const Geo *g = &L->g.v[d->geo]; int ll; const Zona z = visible(g, corta(zona_de(g, w, L->h), Z), &ll); if (vacia(z)) continue;
         Geo q = *g; q.factor = 1; const float f = g->factor * d->alfa; cubre(T, &q, z, T->cob, w);
@@ -313,7 +321,7 @@ static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t
     for (int y = y0; y < y1; y++) {
         const float *S = T->sum + (y - B.y0) * w, *C = T->tot + (y - B.y0) * w, *P = T->res + (y - B.y0) * w; float *c = T->cob;
         for (int x = x0; x < x1; x++) c[x - x0] = C[x] <= 1.002f ? (S[x] < 1 ? S[x] : 1) : 1 - P[x];
-        if (r >= 0) { const float *q = T->rec[r].p + (y - B.y0) * w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; }
+        if (r) { const float *q = T->sop + (y - B.y0) * w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; }
         if (d0->masc >= 0) { const float *q = L->m.v[d0->masc].p; if (q) { q += (size_t)y * (size_t)w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; } }
         if (x1 > x0) mezcla(lz + ((ptrdiff_t)(y - B.y0) * w + x0) * 4, c, x1 - x0, d0->rgb, NULL, 1, 0);
     }
@@ -323,28 +331,29 @@ static void banda(void *v, int b, int hilo) {
     Obra *o = v; Lista *L = o->L; Taller *T = &o->t[hilo]; const int w = L->w; const Zona B = {0, b * o->alto, w, imin(L->h, b * o->alto + o->alto)};
     float *lz = o->rgb ? T->bl : o->lz + (size_t)B.y0 * (size_t)w * 4;   // la página no se guarda entera en coma flotante: cada banda, en la suya
     if (o->rgb) { const size_t n = (size_t)(B.y1 - B.y0) * (size_t)w * 4; if (o->papel) for (size_t i = 0; i < n; i++) lz[i] = 1; else memset(lz, 0, n * 4); }
-    uint32_t desde = 0; T->banda = b; for (int i = 0; i < CACHE; i++) { T->rec[i].id = -1; T->rec[i].uso = 0; }
+    uint32_t desde = 0;
     for (int i = 0; i < o->nt; i++) { const uint32_t c = o->corte[(size_t)i * (size_t)o->nb + (size_t)b]; if (c) desde = c - 1; }
     for (int i = 0; i < o->nt; i++) {
         const size_t fin = o->ini[(size_t)i * (size_t)o->nb + (size_t)b], n = o->n[(size_t)i * (size_t)o->nb + (size_t)b];
         for (size_t j = fin - n; j < fin; j++) {
             if (o->idx[j] < desde) continue;
             if (j + 1 < fin && casan(&L->d.v[o->idx[j]], &L->d.v[o->idx[j + 1]])) { j += juntas(o, T, lz, B, o->idx + j, fin - j, desde) - 1; continue; }
-            const Dib *d = &L->d.v[o->idx[j]]; const Geo *g = &L->g.v[d->geo]; Zona z = corta(zona_de(g, w, L->h), B); int r = -1;
+            const Dib *d = &L->d.v[o->idx[j]]; const Geo *g = &L->g.v[d->geo]; Zona z = corta(zona_de(g, w, L->h), B);
             if (vacia(z)) continue;
-            if (d->clip >= 0) { r = recorte_de(T, L, d->clip, B); z.x0 = imax(z.x0, T->rec[r].x0); z.x1 = imin(z.x1, T->rec[r].x1); if (vacia(z)) continue; if (T->rec[r].todo) r = -1; }
+            const Nivel *r = entra(T, L, lz, d->clip, B); if (r) { z.x0 = imax(z.x0, r->x0); z.x1 = imin(z.x1, r->x1); if (vacia(z)) continue; }
             int ll; z = visible(g, z, &ll); if (vacia(z)) continue;
             const Capa *cp = d->pint >= 0 ? &L->p.v[d->pint].capa : NULL;
             if (cp) { z = corta(z, (Zona){cp->x0, cp->y0, cp->x0 + cp->w, cp->y0 + cp->h}); if (vacia(z) || !cp->p) continue; }
             cubre(T, g, z, T->cob, w);
             for (int y = z.y0; y < z.y1; y++) {
                 float *c = T->cob + (y - z.y0) * w; const int n1 = z.x1 - z.x0;
-                if (r >= 0) { const float *q = T->rec[r].p + (y - B.y0) * w + z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; }
+                if (r) { const float *q = T->sop + (y - B.y0) * w + z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; }
                 if (d->masc >= 0) { const float *q = L->m.v[d->masc].p; if (q) { q += (size_t)y * (size_t)w + (size_t)z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; } }
                 mezcla(lz + ((ptrdiff_t)(y - B.y0) * w + z.x0) * 4, c, n1, d->rgb, cp ? cp->p + ((size_t)(y - cp->y0) * (size_t)cp->w + (size_t)(z.x0 - cp->x0)) * 4 : NULL, d->alfa, d->modo);
             }
         }
     }
+    while (T->nn) sale(T, lz, B);
     if (o->rgb) {
         uint8_t *d = o->rgb + (size_t)B.y0 * (size_t)w * 3; const int n = (B.y1 - B.y0) * w;
         for (int i = 0; i < n; i++) { const float t = 1 - lz[4 * i + 3]; for (int k = 0; k < 3; k++) d[3 * i + k] = (uint8_t)(int)(acota01(lz[4 * i + k] + t) * 255.f + 0.5f); }
@@ -355,10 +364,11 @@ static Taller *talleres(Motor *M, int w) {
     for (int i = 0; i < nh; i++) {
         const size_t f = (size_t)(w + 2) * ALTO * sizeof(float);
         t[i].w = w; t[i].acu = pide(&M->M, f); t[i].cob = pide(&M->M, f); t[i].lin = pide(&M->M, f); t[i].sum = pide(&M->M, f); t[i].tot = pide(&M->M, f); t[i].res = pide(&M->M, f); t[i].bl = pide(&M->M, f * 4);
-        for (int k = 0; k < CACHE; k++) { t[i].rec[k].p = pide(&M->M, f); t[i].rec[k].id = -1; }
+        t[i].sop = pide(&M->M, f); t[i].mue = pide(&M->M, f); for (size_t k = 0; k < f / sizeof(float); k++) { t[i].sop[k] = 1; t[i].mue[k] = 0; }
     }
     return t;
 }
+static void suelta_taller(Taller *t) { free(t->cr); free(t->niv); free(t->par); }
 typedef struct { const Geo *g; int w, h, x0, y0, cw, ch; float *cob; Taller *t; } Aparte;
 static void aparte(void *v, int i, int hilo) {
     Aparte *a = v; Taller *T = &a->t[hilo]; const Zona B = {a->x0, a->y0 + i * ALTO, a->x0 + a->cw, imin(a->y0 + a->ch, a->y0 + i * ALTO + ALTO)}, z = corta(zona_de(a->g, a->w, a->h), B);
@@ -367,7 +377,7 @@ static void aparte(void *v, int i, int hilo) {
 }
 void cobertura_aparte(Motor *M, const Geo *g, int w, int h, float *cob, int x0, int y0, int cw, int ch) {
     Aparte a = {g, w, h, x0, y0, cw, ch, cob, talleres(M, cw)}; reparte((ch + ALTO - 1) / ALTO, aparte, &a);
-    for (int i = 0; i < hilos_cuantos(); i++) free(a.t[i].cr);
+    for (int i = 0; i < hilos_cuantos(); i++) suelta_taller(&a.t[i]);
 }
 static Zona visible_con_recortes(const Lista *L, const Dib *d, int *llena) {
     Zona z = visible(&L->g.v[d->geo], zona_de(&L->g.v[d->geo], L->w, L->h), llena); int k = 0; *llena &= z.x0 == 0 && z.y0 == 0 && z.x1 == L->w && z.y1 == L->h;
@@ -429,7 +439,7 @@ static void pinta_en(Motor *M, Lista *L, float *lz, uint8_t *rgb, int papel) {
     reparte(o.nt, apunta, &o);
     o.t = talleres(M, L->w);
     if (o.nb > 1 && L->trabajo + tot < 64 && L->w * L->h < 40000) for (int b = 0; b < o.nb; b++) banda(&o, b, 0); else reparte(o.nb, banda, &o);
-    for (int i = 0; i < hilos_cuantos(); i++) free(o.t[i].cr);
+    for (int i = 0; i < hilos_cuantos(); i++) suelta_taller(&o.t[i]);
 }
 void pinta(Motor *M, Lista *L, float *lz) { pinta_en(M, L, lz, NULL, 0); }
 void pinta_pagina(Motor *M, Lista *L, int papel, uint8_t *rgb) { pinta_en(M, L, NULL, rgb, papel); }

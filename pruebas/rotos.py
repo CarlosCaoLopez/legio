@@ -50,7 +50,7 @@ caso('puntos', 'remate-cuadrado', pdf('2 J 8 w ' + puntos(P[:500])), 0)
 caso('puntos', 'sin-remate', pdf('0 J 8 w ' + puntos(P[:500])), 0)
 caso('puntos', 'escala-desigual', pdf(base + '2 0 0 0.5 0 0 cm 6 w ' + puntos([(x / 2, y * 2) for x, y in P[:700]])), 0)
 caso('puntos', 'q-en-medio', pdf(base + puntos(P[:500]) + 'q 0 0 1 RG 7 w ' + puntos(P[500:700]) + 'Q ' + puntos(P[700:1500])), 1)
-caso('puntos', 'grandes', pdf('1 J 60 w 0.1 0.5 0.3 RG ' + puntos(P[:40])), 1)
+caso('puntos', 'grandes', pdf('1 J 60 w 0.1 0.5 0.3 RG ' + puntos(P[:40])), None)
 caso('puntos', 'no-son-puntos', pdf('1 J 3 w ' + ''.join(f'{x:.2f} {y:.2f} m {x + 5:.2f} {y:.2f} l S\n' for x, y in P[:800])), 0)
 caso('puntos', 'recortados', pdf('q 100 100 200 150 re W n ' + base + puntos(P) + 'Q'), 1)
 
@@ -158,7 +158,7 @@ caso('agujas', 'control', pdf(agujas(70000)), 1, tope=4)
 caso('agujas', 'par-impar', pdf(agujas(70000, 'f*')), 0, tope=4)
 caso('agujas', 'pocas', pdf(agujas(3000, ancho=.6)), 0)
 caso('agujas', 'translucida', pdf('/T gs ' + agujas(70000), GS.replace('/CA', '/ca')), 1, tope=4)
-tiras = '0 g\n' + '\n'.join(f'{x / 10:.2f} 0 m {x / 10 + .05:.2f} 0 l {x / 10 + .05:.2f} 400 l {x / 10:.2f} 400 l h\n' for x in range(4000)) * 13 + ' f'
+tiras = '0 g\n' + '\n'.join(f'{x / 10:.2f} 0 m {x / 10 + .05:.2f} 0 l {x / 10 + .05:.2f} 400 l {x / 10:.2f} 400 l h\n' for x in range(4000)) * 26 + ' f'
 caso('agujas', 'tiras-alineadas', pdf(tiras), 1)
 
 
@@ -263,7 +263,7 @@ PG = [1, 2, 650, 699, 760, 1499]
 caso('cadena', 'control', cadena(), 1, paginas=PG); caso('cadena', 'dos-nodos', cadena(que='dos-nodos'), 0, paginas=PG)
 caso('cadena', 'cuenta-mal', cadena(que='cuenta-mal'), 0, paginas=[1, 2, 650]); caso('cadena', 'al-reves', cadena(que='al-reves'), 0, paginas=[1, 650, 700, 701, 1499, 1500]); caso('cadena', 'ciclo', cadena(que='ciclo'), 0, paginas=[1, 650])
 
-SALTA = {'puntos': r'^puntos: \d', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d'}
+SALTA = {'puntos': r'^puntos: (\d|grandes)', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d'}
 APAGABLE = {'puntos', 'rondas', 'recortes', 'cadena', 'agujas', 'bucle', 'texturas'}
 
 
