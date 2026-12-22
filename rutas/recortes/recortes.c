@@ -64,7 +64,7 @@ static void tesela(void *v, int i, int hilo) {
 static int llena(const Lista *L, const Dib *d) {
     const Geo *g = geo_de(L, d); if (d->alfa < 1 || d->modo || d->pint >= 0 || d->masc >= 0 || g->factor < 1) return 0;
     if (g->tipo == G_TODO) return 1;
-    const Caja *c = g->v; return g->tipo == G_CAJAS && g->n == 1 && c->x0 <= 0 && c->y0 <= 0 && c->x1 >= (float)L->w && c->y1 >= (float)L->h && c->dens >= 1;
+    const Caja *c = cajas_de(g); return g->tipo == G_CAJAS && g->n == 1 && c->x0 <= 0 && c->y0 <= 0 && c->x1 >= (float)L->w && c->y1 >= (float)L->h && c->dens >= 1;
 }
 static void una(Motor *M, Lista *L, size_t a, size_t b, const int32_t *cad, int n) {
     Obra o = {.c = hueco(M, n), .g1 = hueco(M, (n + A - 1) / A), .g2 = hueco(M, (n + A * A - 1) / (A * A))}; o.color = pide0(&M->M, (size_t)(n + 1) * 16);
@@ -80,7 +80,7 @@ static void una(Motor *M, Lista *L, size_t a, size_t b, const int32_t *cad, int 
     reparte(((cp.w + T - 1) / T) * ((cp.h + T - 1) / T), tesela, &o);
     EMPUJA(&M->M, L->p) = (Pintura){.tipo = P_CAPA, .capa = cp}; EMPUJA(&M->M, L->g) = (Geo){.tipo = G_TODO, .factor = 1};
     L->d.v[a] = (Dib){.geo = (uint32_t)L->g.n - 1, .clip = L->c.v[cad[0]].padre, .pint = (int32_t)L->p.n - 1, .masc = -1, .alfa = 1};
-    static const Caja nada; EMPUJA(&M->M, L->g) = (Geo){.tipo = G_CAJAS, .n = 1, .v = &nada, .factor = 1};
+    EMPUJA(&M->M, L->g) = (Geo){.tipo = G_CAJAS, .n = 1, .factor = 1};
     for (size_t i = a + 1; i < b; i++) L->d.v[i] = (Dib){.geo = (uint32_t)L->g.n - 1, .clip = -1, .pint = -1, .masc = -1, .alfa = 1};
     cronica("recortes: %d seguidos, %zu rellenos", n, b - a);
 }

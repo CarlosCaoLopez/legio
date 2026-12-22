@@ -2,15 +2,18 @@
 // hay nada en común. Lo que queda debajo de algo opaco que llena la banda no se pinta (Oclusion.rapido_correcto).
 #include "motor.h"
 
-enum { ALTO = 32, SUB = 16 };
+enum { ALTO = 32, SUB = 16, BQ = 16 };
+#define LISO 0u
+#define MIXTO UINT32_MAX
 typedef struct { int x0, y0, x1, y1; } Zona;
 typedef struct { float x; int d; } Cruce;
 // Lo de cada hilo. acu: diferencias por fila; cob: cobertura de la pieza; niv: recortes abiertos, de fuera adentro.
 typedef struct { int32_t id; int x0, x1, muertos; size_t par; } Nivel;
 typedef struct { uint32_t i; float m, v[4]; } Borde;
 typedef struct {
-    float *acu, *cob, *lin, *bl; int w, h; Cruce *cr; size_t ccr;
+    float *acu, *cob, *bl; int w, alto, listo; Cruce *cr; size_t ccr;
     Nivel *niv; size_t nn, cn; Borde *par; size_t np, cp; float *sop; int32_t *mue;   // sop: 1 si los recortes abiertos dejan ver el píxel, 0 si no; mue: el nivel que lo apagó
+    uint32_t *est; const Lista *L; float papel;           // de cada bloque de BQ píxeles de la banda: LISO, k + 1 (el color del dibujo k, sin mezclar) o MIXTO (está en bl). NULL si se pinta en una capa
     float *sum, *tot, *res;                               // piezas seguidas del mismo color: suma, cobertura total y lo que dejan pasar
 } Taller;
 
@@ -27,7 +30,7 @@ void prepara_filas(Motor *M, Geo *g) {                    // de qué fila a qué
         float a = 1e30f, b = -1e30f;
         for (size_t j = i * 64; j < g->n && j < i * 64 + 64; j++) {
             float y0, y1;
-            if (g->tipo == G_CAJAS) { const Caja *c = (const Caja *)g->v + j; y0 = c->y0; y1 = c->y1; }
+            if (g->tipo == G_CAJAS) { const Caja *c = cajas_de(g) + j; y0 = c->y0; y1 = c->y1; }
             else { const Seg *s = (const Seg *)g->v + j; y0 = fmin2(s->y0, s->y1); y1 = fmax2(s->y0, s->y1); }
             a = fmin2(a, y0); b = fmax2(b, y1);
         }
@@ -36,7 +39,7 @@ void prepara_filas(Motor *M, Geo *g) {                    // de qué fila a qué
     g->filas = f;
 }
 #define POR_GRUPOS(g, i, fa, fb) for (size_t k_ = 0; k_ < ((g)->n + 63) / 64; k_++) \
-    if ((g)->filas && ((g)->filas[2 * k_] >= (fb) || (g)->filas[2 * k_ + 1] <= (fa))) {} \
+    if ((g)->n > 256 && (g)->filas && ((g)->filas[2 * k_] >= (fb) || (g)->filas[2 * k_ + 1] <= (fa))) {} \
     else for (size_t i = k_ * 64, e_ = i + 64 < (g)->n ? i + 64 : (g)->n; i < e_; i++)
 
 // Suma a `d` (diferencias) el tramo [a, b) de una fila, con sus extremos a medias. x relativas a la zona, 0..w.
@@ -80,6 +83,7 @@ static void ordena(Cruce *c, size_t n) {
     if (n > 48) { qsort(c, n, sizeof *c, por_x); return; }
     for (size_t i = 1; i < n; i++) { const Cruce t = c[i]; size_t j = i; for (; j && c[j - 1].x > t.x; j--) c[j] = c[j - 1]; c[j] = t; }
 }
+EN_LINEA float redondo(float v) { v = fabsf(v); return v < 2e-5f ? 0 : v > 1 - 2e-5f ? 1 : v; }   // sin los restos de sumar y restar
 // Cobertura de la pieza en la zona, en cob (paso columnas por fila).
 static void cubre(Taller *T, const Geo *g, Zona z, float *cob, int paso) {
     const int w = z.x1 - z.x0, h = z.y1 - z.y0, pa = w + 2; const float fa = (float)z.y0, fb = (float)z.y1;
@@ -89,9 +93,8 @@ static void cubre(Taller *T, const Geo *g, Zona z, float *cob, int paso) {
         return;
     }
     memset(T->acu, 0, (size_t)pa * (size_t)h * sizeof(float));
-    int exacta = 1; uint8_t mal[ALTO] = {0};
     if (g->tipo == G_CAJAS) {
-        const Caja *c = g->v;
+        const Caja *c = cajas_de(g);
         POR_GRUPOS(g, i, fa, fb) {
             const float y0 = fmax2(c[i].y0, fa), y1 = fmin2(c[i].y1, fb); if (!(y1 > y0)) continue;
             const float a = c[i].x0 - (float)z.x0, b = c[i].x1 - (float)z.x0;
@@ -107,7 +110,7 @@ static void cubre(Taller *T, const Geo *g, Zona z, float *cob, int paso) {
         POR_GRUPOS(g, i, fa, fb) area(T->acu, pa, z, &s[i]);
         if (g->tipo != G_AREA) {
             // Con vueltas 0 y 1 (o 0 y -1) en toda la fila, el área con signo es la respuesta exacta. Si no, 16 líneas por fila.
-            size_t *n = (size_t[ALTO * SUB + 1]){0}, tot = 0; float *lin = T->lin;
+            size_t *n = (size_t[ALTO * SUB + 1]){0}, tot = 0;
             for (int pasada = 0; pasada < 2; pasada++) {
                 POR_GRUPOS(g, i, fa, fb) {
                     Seg q = s[i]; int d = 1; if (q.y0 > q.y1) { q = (Seg){q.x1, q.y1, q.x0, q.y0}; d = -1; }
@@ -126,26 +129,43 @@ static void cubre(Taller *T, const Geo *g, Zona z, float *cob, int paso) {
                 }
             }
             for (int y = 0; y < h; y++) {                 // tras la segunda pasada, n[l] es el final de l
-                int lo = 0, hi = 0; float *d = lin + (size_t)y * (size_t)pa; memset(d, 0, (size_t)pa * sizeof(float));
+                int lo = 0, hi = 0; float *d = T->acu + (size_t)y * (size_t)pa; Cruce *c = T->cr;
                 for (int k = 0; k < SUB; k++) {
-                    const int l = y * SUB + k; const size_t a = l ? n[l - 1] : 0, b = n[l]; int v = 0; Cruce *c = T->cr;
+                    const int l = y * SUB + k; const size_t a = l ? n[l - 1] : 0, b = n[l]; int v = 0;
                     ordena(c + a, b - a);
-                    for (size_t i = a; i < b; i++) {
-                        v += c[i].d; lo = imin(lo, v); hi = imax(hi, v);
-                        if (i + 1 < b && (g->tipo == G_PARIMPAR ? v & 1 : v)) tramo(d, w, c[i].x, c[i + 1].x, 1.f / SUB);
-                    }
+                    for (size_t i = a; i < b; i++) { v += c[i].d; lo = imin(lo, v); hi = imax(hi, v); }
                 }
-                if (hi - lo > 1) { mal[y] = 1; memcpy(T->acu + (size_t)y * (size_t)pa, d, (size_t)pa * sizeof(float)); }
+                if (hi - lo <= 1) continue;
+                memset(d, 0, (size_t)pa * sizeof(float));
+                for (int k = 0; k < SUB; k++) {
+                    const int l = y * SUB + k; const size_t a = l ? n[l - 1] : 0, b = n[l]; int v = 0;
+                    for (size_t i = a; i + 1 < b; i++) { v += c[i].d; if (g->tipo == G_PARIMPAR ? v & 1 : v) tramo(d, w, c[i].x, c[i + 1].x, 1.f / SUB); }
+                }
             }
         }
-        exacta = 0;
     }
-    (void)mal; (void)exacta;
     for (int y = 0; y < h; y++) {
         const float *d = T->acu + (size_t)y * (size_t)pa; float *c = cob + (size_t)y * (size_t)paso, a = 0;
-        for (int x = 0; x < w; x++) { a += d[x]; c[x] = a; }
-        for (int x = 0; x < w; x++) { float v = fabsf(c[x]); v = v < 1 ? v : 1; c[x] = v < 2e-5f ? 0 : v * g->factor; }
+        for (int x = 0; x < w; x += BQ) {                 // casi todos los bloques no tienen ningún borde: un solo valor
+            const int m = imin(w - x, BQ); float t = 0; for (int i = 0; i < m; i++) t += fabsf(d[x + i]);
+            if (t == 0) { const float v = redondo(a) * g->factor; for (int i = 0; i < m; i++) c[x + i] = v; continue; }
+            for (int i = 0; i < m; i++) { a += d[x + i]; c[x + i] = a; }
+            for (int i = 0; i < m; i++) c[x + i] = redondo(c[x + i]) * g->factor;
+        }
     }
+}
+
+// ---- bloques de una banda
+EN_LINEA int por_fila(int w) { return (w + BQ - 1) / BQ; }
+static void estrena1(Taller *T, uint32_t *e, int y, int q) {   // pasa un bloque a coma flotante, con lo que se veía en él
+    const int x = q * BQ, m = imin(T->w - x, BQ); float *d = T->bl + ((size_t)y * (size_t)T->w + (size_t)x) * 4, c[4] = {T->papel, T->papel, T->papel, T->papel};
+    if (*e != LISO) { memcpy(c, T->L->d.v[*e - 1].rgb, 12); c[3] = 1; }
+    for (int i = 0; i < m; i++) memcpy(d + 4 * i, c, 16);
+    *e = MIXTO;
+}
+static void estrena(Taller *T, int y, int x0, int x1) {
+    if (!T->est || x0 >= x1) return;
+    uint32_t *e = T->est + y * por_fila(T->w); for (int q = x0 / BQ; q <= (x1 - 1) / BQ; q++) if (e[q] != MIXTO) estrena1(T, &e[q], y, q);
 }
 
 // ---- recortes de una banda
@@ -154,21 +174,26 @@ static void cubre(Taller *T, const Geo *g, Zona z, float *cob, int paso) {
 static int crece(void **p, size_t *cap, size_t n, size_t t) { if (n < *cap) return 1; const size_t c = *cap * 2 + 256; void *q = realloc(*p, c * t); if (!q) return 0; *p = q; *cap = c; return 1; }
 static void sale(Taller *T, float *lz, Zona b) {
     const Nivel *n = &T->niv[--T->nn]; const int w = T->w, h = b.y1 - b.y0; const int32_t yo = (int32_t)T->nn + 1;
-    for (size_t k = n->par; k < T->np; k++) { const Borde *q = &T->par[k]; float *d = lz + (size_t)q->i * 4; for (int j = 0; j < 4; j++) d[j] = q->v[j] + (d[j] - q->v[j]) * q->m; }
+    for (size_t k = n->par; k < T->np; k++) { const Borde *q = &T->par[k]; const int bx = (int)(q->i % (uint32_t)w); estrena(T, (int)(q->i / (uint32_t)w), bx, bx + 1); float *d = lz + (size_t)q->i * 4; for (int j = 0; j < 4; j++) d[j] = q->v[j] + (d[j] - q->v[j]) * q->m; }
     T->np = n->par;
     if (n->muertos) for (int y = 0; y < h; y++) { int32_t *m = T->mue + y * w; float *s = T->sop + y * w; for (int x = n->x0; x < n->x1; x++) { const int si = m[x] == yo; s[x] = si ? 1 : s[x]; m[x] = si ? 0 : m[x]; } }
+}
+static void listo(Taller *T) {                            // sin recortes abiertos: todo se ve
+    const size_t n = (size_t)T->w * (size_t)T->alto; if (T->listo) return;
+    for (size_t k = 0; k < n; k++) T->sop[k] = 1;
+    memset(T->mue, 0, n * 4); T->listo = 1;
 }
 static void entra_en(Taller *T, const float *lz, const Geo *g, int32_t id, Zona b) {
     const int w = T->w, h = b.y1 - b.y0; int x0 = 0, x1 = w; if (T->nn) { x0 = T->niv[T->nn - 1].x0; x1 = T->niv[T->nn - 1].x1; }
     Nivel *n = &T->niv[T->nn++]; const int32_t yo = (int32_t)T->nn; *n = (Nivel){id, x0, x1, 0, T->np}; if (x0 >= x1 || g->tipo == G_TODO) return;
-    if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = g->v; if (c->x0 <= (float)x0 && c->x1 >= (float)x1 && c->y0 <= (float)b.y0 && c->y1 >= (float)b.y1 && c->dens >= 1) return; }
+    if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = cajas_de(g); if (c->x0 <= (float)x0 && c->x1 >= (float)x1 && c->y0 <= (float)b.y0 && c->y1 >= (float)b.y1 && c->dens >= 1) return; }
     const Zona z = corta(zona_de(g, w, b.y1), (Zona){x0, b.y0, x1, b.y1}); if (vacia(z)) { n->x0 = n->x1 = 0; return; }
-    cubre(T, g, z, T->cob, w); n->x0 = z.x0; n->x1 = z.x1;
+    listo(T); cubre(T, g, z, T->cob, w); n->x0 = z.x0; n->x1 = z.x1;
     for (int y = 0; y < h; y++) {
         int32_t *m = T->mue + y * w; float *s = T->sop + y * w; const int fuera = y + b.y0 < z.y0 || y + b.y0 >= z.y1; const float *c = T->cob + (y + b.y0 - z.y0) * w - z.x0;
         for (int x = z.x0; x < z.x1; x++) {
             const float a = fuera ? 0 : c[x]; if (a >= 0.999f || s[x] == 0) continue;
-            if (a > 0.001f && crece((void **)&T->par, &T->cp, T->np, sizeof(Borde))) { const uint32_t i = (uint32_t)(y * w + x); Borde *q = &T->par[T->np++]; q->i = i; q->m = a; memcpy(q->v, lz + (size_t)i * 4, 16); }
+            if (a > 0.001f && crece((void **)&T->par, &T->cp, T->np, sizeof(Borde))) { estrena(T, y, x, x + 1); const uint32_t i = (uint32_t)(y * w + x); Borde *q = &T->par[T->np++]; q->i = i; q->m = a; memcpy(q->v, lz + (size_t)i * 4, 16); }
             else if (a < 0.5f) { s[x] = 0; m[x] = yo; n->muertos = 1; }
         }
     }
@@ -262,6 +287,20 @@ static void mezcla(float *restrict d, const float *restrict cob, int n, const fl
     }
     for (int x = 0; x < n; x++) { const float c = cob[x] * alfa, t = 1 - c * capa[4 * x + 3]; for (int k = 0; k < 4; k++) d[4 * x + k] = d[4 * x + k] * t + capa[4 * x + k] * c; }
 }
+// Color liso con mezcla normal en la fila y de la banda. Un bloque sin cobertura no se toca y uno cubierto del todo solo apunta su color.
+static void mezcla_lisa(Taller *T, float *lz, int y, int x0, int n, const float *cob, const float *rgb, float alfa, uint32_t dib) {
+    float *d = lz + ((ptrdiff_t)y * T->w + x0) * 4;
+    if (!T->est) { mezcla(d, cob, n, rgb, NULL, alfa, 0); return; }
+    uint32_t *e = T->est + y * por_fila(T->w); const int x1 = x0 + n;
+    for (int q = x0 / BQ; q * BQ < x1; q++) {
+        const int a = imax(q * BQ, x0), b = imin(q * BQ + BQ, x1); const float *c = cob + (a - x0); float mn = 1, mx = 0;
+        for (int i = 0; i < b - a; i++) { mn = fmin2(mn, c[i]); mx = fmax2(mx, c[i]); }
+        if (mx <= 0) continue;
+        if (mn >= 1 && alfa >= 1 && a == q * BQ && b == imin(q * BQ + BQ, T->w)) { e[q] = dib + 1; continue; }
+        if (e[q] != MIXTO) estrena1(T, &e[q], y, q);
+        mezcla(d + (a - x0) * 4, c, b - a, rgb, NULL, alfa, 0);
+    }
+}
 
 // ---- bandas
 typedef struct { Motor *M; Lista *L; float *lz; uint8_t *rgb; int papel; int nb, nt, alto; size_t por; uint32_t *n, *corte, *idx; size_t *ini; Taller *t; } Obra;
@@ -273,7 +312,7 @@ static void cuenta(void *v, int i, int hilo) {
         for (int b = z.y0 / o->alto; b <= (z.y1 - 1) / o->alto; b++) n[b]++;
         if (g->factor >= 1 && (g->tipo == G_TODO || (g->tipo == G_CAJAS && g->n == 1)) && opaco(d)) {
             float y0 = 0, y1 = (float)L->h;
-            if (g->tipo == G_CAJAS) { const Caja *k = g->v; if (k->x0 > 0 || k->x1 < (float)L->w || k->dens < 1) continue; y0 = k->y0; y1 = k->y1; }
+            if (g->tipo == G_CAJAS) { const Caja *k = cajas_de(g); if (k->x0 > 0 || k->x1 < (float)L->w || k->dens < 1) continue; y0 = k->y0; y1 = k->y1; }
             for (int b = z.y0 / o->alto; b <= (z.y1 - 1) / o->alto; b++) if (y0 <= (float)(b * o->alto) && y1 >= (float)imin(L->h, b * o->alto + o->alto)) c[b] = (uint32_t)j + 1;
         }
     }
@@ -289,7 +328,7 @@ static void apunta(void *v, int i, int hilo) {
 // `llena` sale 1 si la pieza tapa toda la zona sin que se vea ningún borde.
 static Zona visible(const Geo *g, Zona z, int *llena) {
     *llena = g->tipo == G_TODO && g->factor >= 1; if (vacia(z)) return z;
-    if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = g->v; *llena = g->factor >= 1 && c->dens >= 1 && c->x0 <= (float)z.x0 && c->y0 <= (float)z.y0 && c->x1 >= (float)z.x1 && c->y1 >= (float)z.y1; return z; }
+    if (g->tipo == G_CAJAS && g->n == 1) { const Caja *c = cajas_de(g); *llena = g->factor >= 1 && c->dens >= 1 && c->x0 <= (float)z.x0 && c->y0 <= (float)z.y0 && c->x1 >= (float)z.x1 && c->y1 >= (float)z.y1; return z; }
     if ( g->n > 64 || (g->tipo != G_AREA && g->tipo != G_NOCERO && g->tipo != G_PARIMPAR)) return z;
     const float X0 = (float)z.x0, Y0 = (float)z.y0, X1 = (float)z.x1, Y1 = (float)z.y1; float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f; int vu[4] = {0}, pares[4] = {0};
     for (size_t i = 0; i < g->n; i++) {
@@ -321,16 +360,17 @@ static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t
     for (int y = y0; y < y1; y++) {
         const float *S = T->sum + (y - B.y0) * w, *C = T->tot + (y - B.y0) * w, *P = T->res + (y - B.y0) * w; float *c = T->cob;
         for (int x = x0; x < x1; x++) c[x - x0] = C[x] <= 1.002f ? (S[x] < 1 ? S[x] : 1) : 1 - P[x];
-        if (r) { const float *q = T->sop + (y - B.y0) * w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; }
+        if (r && T->listo) { const float *q = T->sop + (y - B.y0) * w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; }
         if (d0->masc >= 0) { const float *q = L->m.v[d0->masc].p; if (q) { q += (size_t)y * (size_t)w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; } }
-        if (x1 > x0) mezcla(lz + ((ptrdiff_t)(y - B.y0) * w + x0) * 4, c, x1 - x0, d0->rgb, NULL, 1, 0);
+        if (x1 > x0) mezcla_lisa(T, lz, y - B.y0, x0, x1 - x0, c, d0->rgb, 1, ix[0]);
     }
     return k;
 }
+EN_LINEA uint8_t byte_de(float v) { return (uint8_t)(int)(acota01(v) * 255.f + 0.5f); }
 static void banda(void *v, int b, int hilo) {
     Obra *o = v; Lista *L = o->L; Taller *T = &o->t[hilo]; const int w = L->w; const Zona B = {0, b * o->alto, w, imin(L->h, b * o->alto + o->alto)};
     float *lz = o->rgb ? T->bl : o->lz + (size_t)B.y0 * (size_t)w * 4;   // la página no se guarda entera en coma flotante: cada banda, en la suya
-    if (o->rgb) { const size_t n = (size_t)(B.y1 - B.y0) * (size_t)w * 4; if (o->papel) for (size_t i = 0; i < n; i++) lz[i] = 1; else memset(lz, 0, n * 4); }
+    if (o->rgb) { T->L = L; T->papel = o->papel ? 1 : 0; memset(T->est, 0, (size_t)(B.y1 - B.y0) * (size_t)por_fila(w) * sizeof *T->est); }
     uint32_t desde = 0;
     for (int i = 0; i < o->nt; i++) { const uint32_t c = o->corte[(size_t)i * (size_t)o->nb + (size_t)b]; if (c) desde = c - 1; }
     for (int i = 0; i < o->nt; i++) {
@@ -344,27 +384,43 @@ static void banda(void *v, int b, int hilo) {
             int ll; z = visible(g, z, &ll); if (vacia(z)) continue;
             const Capa *cp = d->pint >= 0 ? &L->p.v[d->pint].capa : NULL;
             if (cp) { z = corta(z, (Zona){cp->x0, cp->y0, cp->x0 + cp->w, cp->y0 + cp->h}); if (vacia(z) || !cp->p) continue; }
+            if (ll && !(r && T->listo) && T->est && d->alfa >= 1 && !d->modo && d->masc < 0 && d->pint < 0) {         // tapa toda la zona: no hace falta calcular su cobertura
+                for (int x = 0; x < z.x1 - z.x0; x++) T->cob[x] = 1;
+                for (int y = z.y0; y < z.y1; y++) mezcla_lisa(T, lz, y - B.y0, z.x0, z.x1 - z.x0, T->cob, d->rgb, 1, o->idx[j]);
+                continue;
+            }
             cubre(T, g, z, T->cob, w);
             for (int y = z.y0; y < z.y1; y++) {
                 float *c = T->cob + (y - z.y0) * w; const int n1 = z.x1 - z.x0;
-                if (r) { const float *q = T->sop + (y - B.y0) * w + z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; }
+                if (r && T->listo) { const float *q = T->sop + (y - B.y0) * w + z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; }
                 if (d->masc >= 0) { const float *q = L->m.v[d->masc].p; if (q) { q += (size_t)y * (size_t)w + (size_t)z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; } }
+                if (!cp && !d->modo) { mezcla_lisa(T, lz, y - B.y0, z.x0, n1, c, d->rgb, d->alfa, o->idx[j]); continue; }
+                estrena(T, y - B.y0, z.x0, z.x1);
                 mezcla(lz + ((ptrdiff_t)(y - B.y0) * w + z.x0) * 4, c, n1, d->rgb, cp ? cp->p + ((size_t)(y - cp->y0) * (size_t)cp->w + (size_t)(z.x0 - cp->x0)) * 4 : NULL, d->alfa, d->modo);
             }
         }
     }
     while (T->nn) sale(T, lz, B);
     if (o->rgb) {
-        uint8_t *d = o->rgb + (size_t)B.y0 * (size_t)w * 3; const int n = (B.y1 - B.y0) * w;
-        for (int i = 0; i < n; i++) { const float t = 1 - lz[4 * i + 3]; for (int k = 0; k < 3; k++) d[3 * i + k] = (uint8_t)(int)(acota01(lz[4 * i + k] + t) * 255.f + 0.5f); }
+        const int nq = por_fila(w);
+        for (int y = 0; y < B.y1 - B.y0; y++) {
+            uint8_t *d = o->rgb + (size_t)(B.y0 + y) * (size_t)w * 3; const uint32_t *e = T->est + y * nq; const float *f = lz + (size_t)y * (size_t)w * 4;
+            for (int q = 0, k; q < nq; q = k) {
+                for (k = q + 1; k < nq && e[k] == e[q];) k++;
+                const int a = q * BQ, b = imin(k * BQ, w);
+                if (e[q] == MIXTO) for (int i = a; i < b; i++) { const float t = 1 - f[4 * i + 3]; for (int c = 0; c < 3; c++) d[3 * i + c] = byte_de(f[4 * i + c] + t); }
+                else if (e[q] == LISO) memset(d + 3 * a, 255, (size_t)(b - a) * 3);
+                else { const float *c = L->d.v[e[q] - 1].rgb; const uint8_t u[3] = {byte_de(c[0]), byte_de(c[1]), byte_de(c[2])}; for (int i = a; i < b; i++) memcpy(d + 3 * i, u, 3); }
+            }
+        }
     }
 }
-static Taller *talleres(Motor *M, int w) {
-    const int nh = hilos_cuantos(); Taller *t = pide0(&M->M, (size_t)nh * sizeof *t);
+static Taller *talleres(Motor *M, int w, int alto, int pagina) {   // solo reparte sitio: cada hilo estrena lo suyo en listo()
+    const int nh = hilos_cuantos(); Taller *t = pide0(&M->M, (size_t)nh * sizeof *t); const size_t f = ((size_t)(w + 2) * (size_t)alto * sizeof(float) + 63) & ~(size_t)63, e = pagina ? ((size_t)por_fila(w) * (size_t)alto * 4 + 63) & ~(size_t)63 : 0;
     for (int i = 0; i < nh; i++) {
-        const size_t f = (size_t)(w + 2) * ALTO * sizeof(float);
-        t[i].w = w; t[i].acu = pide(&M->M, f); t[i].cob = pide(&M->M, f); t[i].lin = pide(&M->M, f); t[i].sum = pide(&M->M, f); t[i].tot = pide(&M->M, f); t[i].res = pide(&M->M, f); t[i].bl = pide(&M->M, f * 4);
-        t[i].sop = pide(&M->M, f); t[i].mue = pide(&M->M, f); for (size_t k = 0; k < f / sizeof(float); k++) { t[i].sop[k] = 1; t[i].mue[k] = 0; }
+        char *p = pide(&M->M, f * 11 + e); float **q[7] = {&t[i].acu, &t[i].cob, &t[i].sum, &t[i].tot, &t[i].res, &t[i].sop, (float **)&t[i].mue};
+        t[i].w = w; t[i].alto = alto; for (int k = 0; k < 7; k++) *q[k] = (float *)(p + f * (size_t)k);
+        t[i].bl = (float *)(p + f * 7); t[i].est = pagina ? (uint32_t *)(p + f * 11) : NULL;
     }
     return t;
 }
@@ -376,7 +432,7 @@ static void aparte(void *v, int i, int hilo) {
     if (!vacia(z)) cubre(T, a->g, z, a->cob + (size_t)(z.y0 - a->y0) * (size_t)a->cw + (z.x0 - a->x0), a->cw);
 }
 void cobertura_aparte(Motor *M, const Geo *g, int w, int h, float *cob, int x0, int y0, int cw, int ch) {
-    Aparte a = {g, w, h, x0, y0, cw, ch, cob, talleres(M, cw)}; reparte((ch + ALTO - 1) / ALTO, aparte, &a);
+    Aparte a = {g, w, h, x0, y0, cw, ch, cob, talleres(M, cw, ALTO, 0)}; reparte((ch + ALTO - 1) / ALTO, aparte, &a);
     for (int i = 0; i < hilos_cuantos(); i++) suelta_taller(&a.t[i]);
 }
 static Zona visible_con_recortes(const Lista *L, const Dib *d, int *llena) {
@@ -437,7 +493,7 @@ static void pinta_en(Motor *M, Lista *L, float *lz, uint8_t *rgb, int papel) {
     size_t tot = 0; for (int b = 0; b < o.nb; b++) for (int i = 0; i < o.nt; i++) { const size_t k = (size_t)i * (size_t)o.nb + (size_t)b; o.ini[k] = tot; tot += o.n[k]; }
     o.idx = pide(&M->M, tot * 4 + 4);
     reparte(o.nt, apunta, &o);
-    o.t = talleres(M, L->w);
+    o.t = talleres(M, L->w, alto, rgb != NULL);
     if (o.nb > 1 && L->trabajo + tot < 64 && L->w * L->h < 40000) for (int b = 0; b < o.nb; b++) banda(&o, b, 0); else reparte(o.nb, banda, &o);
     for (int i = 0; i < hilos_cuantos(); i++) suelta_taller(&o.t[i]);
 }

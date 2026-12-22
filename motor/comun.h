@@ -44,7 +44,10 @@ typedef struct Bloque Bloque;
 typedef struct { Bloque *lista; char *p, *fin; size_t total, tope, paso; atomic_size_t *comun; void (*lanza)(void *, const char *); void *quien; } Memoria;   // `lanza` no vuelve; paso: cuánto se pide al núcleo cada vez (0: 4 MB); comun: lo que llevan entre varios, que tampoco pasa del tope
 void *pide(Memoria *m, size_t n);                         // alineada a 64, sin poner a cero; si no hay, falla()
 void *pide0(Memoria *m, size_t n);
+void *pide_entre(Memoria *m, size_t n);                   // para que la escriban varios hilos a la vez
+void estrena_entre(void *p, size_t n);                    // la primera escritura de cada página grande, un hilo por página; borra: solo memoria nueva
 void suelta_todo(Memoria *m);
+void devuelve(void *p, size_t n);                         // munmap; lo muy grande, entre todos los hilos
 void hereda(Memoria *m, Memoria *de);                    // todo lo de `de` pasa a soltarse con `m`
 _Noreturn void falla(Memoria *m, const char *motivo);     // abandona el motor propio: sigue el de reserva
 

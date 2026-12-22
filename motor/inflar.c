@@ -1,9 +1,11 @@
 // Inflar por trozos. Cada hilo busca un comienzo de bloque creíble, infla dejando marcas donde haría falta la ventana de
 // antes (Flate.marcadores_ok) y dice en qué bit acaba. Solo se usan los trozos que cosen: el siguiente es el que empieza
 // justo en el bit donde acabó este (Flate.trozos_ok). Un comienzo falso no cose con nadie y se descarta; quien venía por
-// detrás sigue leyendo hasta coser con otro. La única cadena en serie son las ventanas de 32 KB (Flate.ventana_ok).
+// detrás sigue leyendo hasta coser con otro. La única cadena en serie son las ventanas de 32 KB (Flate.ventana_ok): pasan de
+// trozo en trozo, y cada hilo resuelve lo suyo en cuanto le llega, con los datos aún en su caché.
 #include "inflar.h"
 #include "../gen/cose.h"
+#include <sched.h>
 #include <sys/mman.h>
 
 size_t INFLAR_TROZO = 1u << 20;
@@ -210,125 +212,114 @@ int64_t inflar_serie(const uint8_t *z, size_t n, uint8_t *sal, size_t cap) {
     return (int64_t)s.n;
 }
 
-typedef struct { uint64_t ini, fin; Sal s; int hay, ok, ultimo, sig; uint64_t pos; uint8_t ven[VEN]; } Trozo;
-typedef struct { Ent e; Trozo *t; int n; uint64_t nominal, paso, tope; Destino d; void *ctx; uint8_t *mem; Tablas *tab; uint8_t **buf; size_t *bufn; atomic_int mal; } Obra;
+typedef struct { uint64_t ini; atomic_int visto; int hay; } Trozo;   // visto: 0 sin buscar, 1 buscando, 2 ya
+// El testigo pasa de trozo en trozo por la cadena: a quién le toca, qué posición de la salida es la suya y los 32 KB de antes.
+typedef struct { _Alignas(64) atomic_int toca; uint64_t pos; uint8_t ven[VEN]; } Testigo;
+typedef struct { Ent e; Trozo *t; int n; uint64_t nominal, paso, tope; Destino d; void *ctx; uint8_t *mem; Tablas *tab; Sal *s; uint8_t **buf, **tr; atomic_int mal; Testigo w; } Obra;
+enum { NADIE = INT32_MAX };
 
-static void busca(void *c, int i, int h) {
-    Obra *o = c; Trozo *t = &o->t[i];
-    if (!i) return;                                       // el primero empieza donde acabó la tanda anterior: seguro
-    t->hay = 0;
-    const uint64_t a = o->nominal + (uint64_t)i * o->paso, b = a + o->paso < o->e.bits ? a + o->paso : o->e.bits;
-    Tablas *tb = &o->tab[h];
+static void espera(int *k) {
+#if defined(__x86_64__)
+    __builtin_ia32_pause();
+#else
+    __asm__ volatile("yield");
+#endif
+    if (++*k > 4096) { sched_yield(); *k = 0; }
+}
+static uint64_t desde(const Obra *o, int i) { return o->nominal + (uint64_t)i * o->paso; }
+static void busca(Obra *o, int i, Tablas *tb) {           // la hace quien antes la necesite; los demás esperan a que acabe
+    Trozo *t = &o->t[i]; int libre = 0, k = 0;
+    if (atomic_load_explicit(&t->visto, memory_order_acquire) == 2) return;
+    if (!atomic_compare_exchange_strong(&t->visto, &libre, 1)) { while (atomic_load_explicit(&t->visto, memory_order_acquire) != 2) espera(&k); return; }
+    const uint64_t a = desde(o, i), b = a + o->paso < o->e.bits ? a + o->paso : o->e.bits;
     for (uint64_t p = a; p < b; p++) {
         const uint64_t v = mira(&o->e, p);
         if ((v & 7) != 4) continue;                       // no es el último y es dinámico
         if (((v >> 3) & 31) > 29 || ((v >> 8) & 31) > 29) continue;
         uint64_t q = p + 3;
-        if (cabecera(&o->e, &q, tb, 1)) { t->ini = p; t->hay = 1; return; }
+        if (cabecera(&o->e, &q, tb, 1)) { t->ini = p; t->hay = 1; break; }
     }
+    atomic_store_explicit(&t->visto, 2, memory_order_release);
 }
-static void infla(void *c, int i, int h) {
-    Obra *o = c; Trozo *t = &o->t[i];
-    t->ok = 0; t->ultimo = 0; t->sig = -1;
-    if (!t->hay) return;
-    if (!t->s.b) { t->s.cap = VEN + (size_t)o->paso; t->s.b = malloc(t->s.cap * 2); if (!t->s.b) { t->s.cap = 0; return; } }
-    uint16_t *b = t->s.b;
-    for (int k = 0; k < VEN; k++) b[k] = (uint16_t)(MARCA | k);
-    t->s.n = VEN;
-    const uint64_t final = o->nominal + (uint64_t)o->n * o->paso;
-    uint64_t p = t->ini; int sig = i + 1, fin = 0;
-    for (;;) {
-        if (!bloque16(&o->e, &p, &o->tab[h], &t->s, &fin, o->tope + VEN)) return;
-        if (fin) { t->ultimo = 1; break; }
-        while (sig < o->n && (!o->t[sig].hay || o->t[sig].ini < p)) sig++;
-        if (sig < o->n) { if (cose(p, o->t[sig].ini)) { t->sig = sig; break; } }
-        else if (p >= final) break;                       // fin de la tanda: la siguiente empieza en este bit
-    }
-    t->fin = p; t->ok = 1;
-}
-EN_LINEA void resuelve(const uint16_t *a, size_t n, const uint8_t *ven, uint8_t *o) {
+// Un valor de 16 bits es un byte o una marca: qué byte sale de cada uno, en una tabla. Casi todos los grupos de 16 llevan alguna marca, así
+// que preguntar antes si la hay no ahorra nada.
+static void traduce(uint8_t *tr, const uint8_t *ven) { for (int i = 0; i < 256; i++) tr[i] = (uint8_t)i; memcpy(tr + MARCA, ven, VEN); }
+EN_LINEA void resuelve(const uint16_t *a, size_t n, const uint8_t *tr, uint8_t *o) {
     size_t k = 0;
-    for (; k + 16 <= n; k += 16) {
-        uint16_t alguna = 0;
-        for (int j = 0; j < 16; j++) alguna |= a[k + j];
-        if (!(alguna & MARCA)) for (int j = 0; j < 16; j++) o[k + j] = (uint8_t)a[k + j];
-        else for (int j = 0; j < 16; j++) o[k + j] = a[k + j] & MARCA ? ven[a[k + j] & 0x7fff] : (uint8_t)a[k + j];
-    }
-    for (; k < n; k++) o[k] = a[k] & MARCA ? ven[a[k] & 0x7fff] : (uint8_t)a[k];
+    for (; k + 8 <= n; k += 8) { uint64_t v = 0; for (int j = 7; j >= 0; j--) v = v << 8 | tr[a[k + (size_t)j]]; memcpy(o + k, &v, 8); }
+    for (; k < n; k++) o[k] = tr[a[k]];
 }
-static void entrega(void *c, int i, int h) {
-    Obra *o = c; Trozo *t = &o->t[i];
-    if (t->sig == -2) return;                             // no está en la cadena
-    const size_t n = t->s.n - VEN; const uint16_t *a = (const uint16_t *)t->s.b + VEN;
-    if (o->mem) { resuelve(a, n, t->ven, o->mem + t->pos); return; }
-    enum { PASO = 1 << 16 };                              // lo descomprimido no sale de la L2: se consume a trozos de 64 KB
-    if (!o->buf[h] && !(o->buf[h] = malloc(PASO))) { atomic_store(&o->mal, 1); return; }
-    for (size_t k = 0; k < n; k += PASO) {
-        const size_t m = n - k < PASO ? n - k : PASO;
-        resuelve(a + k, m, t->ven, o->buf[h]);
-        o->d(o->ctx, t->pos + k, o->buf[h], m, h);
+static void trozo(void *c, int i, int h) {
+    Obra *o = c; Tablas *tb = &o->tab[h]; Sal *s = &o->s[h]; int sig = i + 1, fin = 0, ok = 0, k = 0, toca;
+    if (i) busca(o, i, tb);
+    if (!o->t[i].hay || atomic_load(&o->mal)) return;     // nadie acabará aquí: la cadena lo salta
+    if (!s->b) { s->cap = VEN + (size_t)o->paso; s->b = malloc(s->cap * 2); if (!s->b) { s->cap = 0; atomic_store(&o->mal, 1); return; } }
+    uint16_t *b = s->b; for (int j = 0; j < VEN; j++) b[j] = (uint16_t)(MARCA | j);
+    s->n = VEN; uint64_t p = o->t[i].ini;
+    while (bloque16(&o->e, &p, tb, s, &fin, o->tope + VEN)) {
+        if (fin) { ok = 1; break; }
+        while (sig < o->n && p >= desde(o, sig)) { busca(o, sig, tb); if (o->t[sig].hay && o->t[sig].ini >= p) break; sig++; }
+        if (sig < o->n && p >= desde(o, sig) && cose(p, o->t[sig].ini)) { ok = 1; break; }
+        if (atomic_load_explicit(&o->w.toca, memory_order_relaxed) > i || atomic_load_explicit(&o->mal, memory_order_relaxed)) return;   // era un comienzo falso
     }
+    // Todos los de antes ya están en marcha, así que el testigo llega o pasa de largo.
+    while ((toca = atomic_load_explicit(&o->w.toca, memory_order_acquire)) < i) { if (atomic_load_explicit(&o->mal, memory_order_relaxed)) return; espera(&k); }
+    if (toca > i) return;
+    const size_t m = s->n - VEN; const uint16_t *a = (const uint16_t *)s->b + VEN; uint8_t *ven = o->tr[h]; const uint64_t pos = o->w.pos;
+    if (!ok || m > o->tope - pos) goto mal;
+    // Ninguna copia puede salirse del principio del flujo: una marca de antes del byte 0 es un error.
+    if (pos < VEN) { const unsigned min = (unsigned)(VEN - pos); for (size_t j = 0; j < m; j++) if ((a[j] & MARCA) && (a[j] & 0x7fffu) < min) goto mal; }
+    if (!ven && !(ven = o->tr[h] = calloc(1, 1u << 16))) goto mal;
+    traduce(ven, o->w.ven);
+    if (m >= VEN) resuelve(a + m - VEN, VEN, ven, o->w.ven);
+    else { memmove(o->w.ven, o->w.ven + m, VEN - m); resuelve(a, m, ven, o->w.ven + VEN - m); }
+    o->w.pos = pos + m; atomic_store_explicit(&o->w.toca, fin ? NADIE : sig, memory_order_release);
+    if (o->mem) { resuelve(a, m, ven, o->mem + pos); return; }
+    enum { PASO = 1 << 16 };                              // lo descomprimido no sale de la L2: se consume a trozos de 64 KB
+    if (!o->buf[h] && !(o->buf[h] = malloc(PASO))) goto mal;
+    for (size_t j = 0; j < m; j += PASO) { const size_t q = m - j < PASO ? m - j : PASO; resuelve(a + j, q, ven, o->buf[h]); o->d(o->ctx, pos + j, o->buf[h], q, h); }
+    return;
+mal: atomic_store(&o->mal, 1);
 }
 static int64_t obra(const uint8_t *z, size_t n, uint8_t *mem, Destino d, void *ctx, uint64_t tope) {
-    const int nh = hilos_cuantos(), nt = nh * 2;
-    // En un flujo muy largo, trozos hasta el doble: menos tandas que esperar (medidas/fase6.md).
-    size_t trozo = n / ((size_t)nt * 8); if (trozo < INFLAR_TROZO) trozo = INFLAR_TROZO; if (trozo > 2 * INFLAR_TROZO) trozo = 2 * INFLAR_TROZO;
-    Obra o = {.e = {z, (uint64_t)n * 8}, .n = nt, .paso = (uint64_t)trozo * 8, .tope = tope, .d = d, .ctx = ctx, .mem = mem};
-    o.t = calloc((size_t)nt, sizeof(Trozo)); o.tab = malloc((size_t)nh * sizeof(Tablas)); o.buf = calloc((size_t)nh, sizeof *o.buf);
-    int64_t res = -1; uint64_t p = principio(z, n), pos = 0; int fin = 0;
-    uint8_t *ven = calloc(1, VEN);
-    if (!o.t || !o.tab || !o.buf || !ven) goto sal;
-    while (!fin) {
-        o.nominal = p; o.n = nt;
-        const uint64_t quedan = o.e.bits > p ? o.e.bits - p : 0;
-        if ((uint64_t)nt * o.paso > quedan) o.n = (int)((quedan + o.paso - 1) / o.paso);
-        if (o.n < 1) goto sal;
-        o.t[0].ini = p; o.t[0].hay = 1;
-        reparte(o.n, busca, &o);
-        reparte(o.n, infla, &o);
-        int i = 0, sig; uint8_t usado[256] = {0};
-        for (;; i = sig) {
-            Trozo *t = &o.t[i];
-            if (!t->ok) goto sal;
-            const size_t m = t->s.n - VEN; const uint16_t *a = (const uint16_t *)t->s.b + VEN;
-            usado[i] = 1; t->pos = pos; memcpy(t->ven, ven, VEN);
-            // Ninguna copia puede salirse del principio del flujo: una marca de antes del byte 0 es un error.
-            if (pos < VEN) { const unsigned min = (unsigned)(VEN - pos); for (size_t k = 0; k < m; k++) if ((a[k] & MARCA) && (a[k] & 0x7fffu) < min) goto sal; }
-            if (m > tope - pos) goto sal;
-            if (m >= VEN) resuelve(a + m - VEN, VEN, t->ven, ven);
-            else { memmove(ven, ven + m, VEN - m); resuelve(a, m, t->ven, ven + VEN - m); }
-            pos += m; p = t->fin; fin = t->ultimo; sig = t->sig;
-            if (fin || sig < 0) break;
+    const int nh = hilos_cuantos(); const uint64_t p = principio(z, n), bits = (uint64_t)n * 8; if (p >= bits) return -1;
+    Obra *o = aligned_alloc(64, (sizeof *o + 63) & ~(size_t)63); if (!o) return -1;
+    memset(o, 0, sizeof *o); o->e = (Ent){z, bits}; o->nominal = p; o->paso = (uint64_t)INFLAR_TROZO * 8; o->tope = tope; o->d = d; o->ctx = ctx; o->mem = mem;
+    const uint64_t nt = (bits - p + o->paso - 1) / o->paso; int64_t r = -1;
+    if (nt < NADIE) {
+        o->n = (int)nt; o->t = calloc((size_t)nt, sizeof(Trozo)); o->tab = malloc((size_t)nh * sizeof(Tablas)); o->s = calloc((size_t)nh, sizeof(Sal)); o->buf = calloc((size_t)nh, sizeof *o->buf); o->tr = calloc((size_t)nh, sizeof *o->tr);
+        if (o->t && o->tab && o->s && o->buf && o->tr) {
+            o->t[0].ini = p; o->t[0].hay = 1; atomic_store(&o->t[0].visto, 2);   // el primero empieza donde el flujo: seguro
+            reparte(o->n, trozo, o);
+            if (!atomic_load(&o->mal) && atomic_load(&o->w.toca) == NADIE) r = (int64_t)o->w.pos;
         }
-        for (int k = 0; k < o.n; k++) if (!usado[k]) o.t[k].sig = -2;
-        reparte(o.n, entrega, &o);
-        if (atomic_load(&o.mal)) goto sal;
+        if (o->s) for (int k = 0; k < nh; k++) free(o->s[k].b);
+        if (o->buf) for (int k = 0; k < nh; k++) free(o->buf[k]);
+        if (o->tr) for (int k = 0; k < nh; k++) free(o->tr[k]);
+        free(o->t); free(o->tab); free(o->s); free(o->buf); free(o->tr);
     }
-    res = (int64_t)pos;
-sal:
-    if (o.t) for (int k = 0; k < nt; k++) free(o.t[k].s.b);
-    if (o.buf) for (int k = 0; k < nh; k++) free(o.buf[k]);
-    free(o.t); free(o.tab); free(o.buf); free(ven);
-    return res;
+    free(o); return r;
 }
 int64_t inflar_a(const uint8_t *z, size_t n, Destino d, void *ctx, uint64_t tope) { return obra(z, n, NULL, d, ctx, tope); }
 
 static size_t reserva(uint64_t n) { return (size_t)((n + 64 + 16383) & ~UINT64_C(16383)); }
-int64_t inflar_todo(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope) {
+int64_t inflar_todo(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope) { return inflar_entre(z, n, sal, tope, 0, 0); }
+int64_t inflar_entre(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope, size_t antes, size_t detras) {
     // Deflate no pasa de 1032 a 1: se reserva solo el sitio y se gasta lo que se escriba.
     uint64_t max = (uint64_t)n * 1032 + 65536; if (max > tope) max = tope;
-    const size_t cab = reserva(max);
+    if (antes > (size_t)1 << 40 || detras > (size_t)1 << 40) return -1;
+    const size_t cab = reserva(antes + max + detras);
     uint8_t *m = mmap(NULL, cab, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (m == MAP_FAILED) return -1;
 #ifdef MADV_HUGEPAGE
     if (n >= 1u << 20) madvise(m, cab, MADV_HUGEPAGE);
 #endif
-    const int64_t r = n < 2 * INFLAR_TROZO || hilos_cuantos() == 1 ? inflar_serie(z, n, m, (size_t)max) : obra(z, n, m, NULL, NULL, max);
+    const int64_t r = n < 2 * INFLAR_TROZO || hilos_cuantos() == 1 ? inflar_serie(z, n, m + antes, (size_t)max) : obra(z, n, m + antes, NULL, NULL, max);
     if (r < 0) { munmap(m, cab); return -1; }
-    const size_t util = reserva((uint64_t)r);
+    const size_t todo = antes + (size_t)r + detras, util = reserva(todo);
     if (util < cab) munmap(m + util, cab - util);
-    memset(m + r, 0, 64);
+    memset(m + todo, 0, 64);
     *sal = m;
     return r;
 }
-void inflar_suelta(uint8_t *s, int64_t n) { if (s) munmap(s, reserva((uint64_t)n)); }
+void inflar_suelta(uint8_t *s, int64_t n) { if (s) devuelve(s, reserva((uint64_t)n)); }

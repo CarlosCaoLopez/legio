@@ -84,15 +84,15 @@ static void banda(void *v, int i, int hilo) {
     fz_always(c) { fz_drop_device(c, d); fz_drop_pixmap(c, p); }
     fz_catch(c) { fz_report_error(c); atomic_store(&o->mal, 1); }
 }
-// Cada banda descomprime entera la imagen que toca: con una grande, repartir multiplica el trabajo y la memoria por los hilos.
-typedef struct { fz_device d; double mayor; } Mira;
-static void mira(Mira *m, fz_image *i) { const double n = (double)i->w * i->h; if (n > m->mayor) m->mayor = n; if (i->mask) mira(m, i->mask); }
-static void mira_imagen(fz_context *c, fz_device *d, fz_image *i, fz_matrix m, float a, fz_color_params q) { (void)c; (void)m; (void)a; (void)q; mira((Mira *)d, i); }
-static void mira_mascara(fz_context *c, fz_device *d, fz_image *i, fz_matrix m, fz_colorspace *cs, const float *k, float a, fz_color_params q) { (void)c; (void)m; (void)cs; (void)k; (void)a; (void)q; mira((Mira *)d, i); }
-static void mira_recorte(fz_context *c, fz_device *d, fz_image *i, fz_matrix m, fz_rect r) { (void)c; (void)m; (void)r; mira((Mira *)d, i); }
-static double imagen_mayor(fz_context *ctx, fz_display_list *l) {
-    Mira *m = fz_new_derived_device(ctx, Mira); double r = 0; fz_var(r); m->d.fill_image = mira_imagen; m->d.fill_image_mask = mira_mascara; m->d.clip_image_mask = mira_recorte;
-    fz_try(ctx) { fz_run_display_list(ctx, l, &m->d, fz_identity, fz_infinite_rect, &P.g[MAX_CTX]); fz_close_device(ctx, &m->d); r = m->mayor; }
+// Con imágenes no se reparte: MuPDF saca de cada una el trozo que pide la banda, o uno mayor si otra banda ya lo dejó en la caché, y el
+// dibujo dependía de quién llegara antes (hasta 118 niveles en algún píxel). Además, cada banda descomprimía entera la imagen que tocaba.
+typedef struct { fz_device d; int hay; } Mira;
+static void mira_imagen(fz_context *c, fz_device *d, fz_image *i, fz_matrix m, float a, fz_color_params q) { (void)c; (void)i; (void)m; (void)a; (void)q; ((Mira *)d)->hay = 1; }
+static void mira_mascara(fz_context *c, fz_device *d, fz_image *i, fz_matrix m, fz_colorspace *cs, const float *k, float a, fz_color_params q) { (void)c; (void)i; (void)m; (void)cs; (void)k; (void)a; (void)q; ((Mira *)d)->hay = 1; }
+static void mira_recorte(fz_context *c, fz_device *d, fz_image *i, fz_matrix m, fz_rect r) { (void)c; (void)i; (void)m; (void)r; ((Mira *)d)->hay = 1; }
+static int con_imagenes(fz_context *ctx, fz_display_list *l) {
+    Mira *m = fz_new_derived_device(ctx, Mira); int r = 0; fz_var(r); m->d.fill_image = mira_imagen; m->d.fill_image_mask = mira_mascara; m->d.clip_image_mask = mira_recorte;
+    fz_try(ctx) { fz_run_display_list(ctx, l, &m->d, fz_identity, fz_infinite_rect, &P.g[MAX_CTX]); fz_close_device(ctx, &m->d); r = m->hay; }
     fz_always(ctx) fz_drop_device(ctx, &m->d);
     fz_catch(ctx) fz_rethrow(ctx);
     return r;
@@ -106,7 +106,7 @@ static int dibuja(fz_context *ctx, fz_page *page, fz_matrix m, int w, int h, uin
         fz_try(ctx) {
             l = fz_new_display_list(ctx, fz_bound_page(ctx, page)); d = fz_new_list_device(ctx, l); fz_run_page(ctx, page, d, fz_identity, &P.g[MAX_CTX]); fz_close_device(ctx, d);
             Obra o = {.l = l, .m = m, .w = w, .h = h, .k = nh, .rgb = rgb};
-            if (imagen_mayor(ctx, l) > 2e6) cronica("reserva: con una imagen grande, de un tirón");
+            if (con_imagenes(ctx, l)) cronica("reserva: con imágenes, de un tirón");
             else { reparte(o.k, banda, &o); bien = !atomic_load(&o.mal); }
         }
         fz_always(ctx) { fz_drop_device(ctx, d); d = NULL; fz_drop_display_list(ctx, l); }

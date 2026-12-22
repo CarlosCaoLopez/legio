@@ -7,6 +7,8 @@ typedef void (*Destino)(void *ctx, uint64_t pos, const uint8_t *b, size_t n, int
 
 // Todo a memoria: *sal queda con `n` bytes y 64 ceros detrás; se suelta con inflar_suelta(). -1 si está mal.
 int64_t inflar_todo(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope);
+// Lo mismo con sitio libre delante y detrás. *sal es el principio de todo y se suelta con antes + n + detras.
+int64_t inflar_entre(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope, size_t antes, size_t detras);
 void inflar_suelta(uint8_t *sal, int64_t n);
 // Sin guardar la salida. Devuelve los bytes o -1.
 int64_t inflar_a(const uint8_t *z, size_t n, Destino d, void *ctx, uint64_t tope);

@@ -38,7 +38,7 @@ static void discos(Motor *M, Lista *L, Geo *g) {
     if (n > 200000) falla(&M->M, "demasiados puntos grandes");
     const int k = entero(ceil(M_PI / acos(1 - 0.03 / g->r)), 16, 400); Seg *s = pide(&M->M, n * (size_t)k * sizeof *s + 64); size_t ns = 0; float y0 = 1e30f, y1 = -1e30f, x0 = 1e30f, x1 = -1e30f;
     for (size_t i = 0; i < g->n; i++) for (size_t j = 0; j < r[i].n; j++) {
-        double x, y; aplica(&g->m, r[i].p[2 * j], r[i].p[2 * j + 1], &x, &y); if (x < -g->r || y < -g->r || x > L->w + g->r || y > L->h + g->r) continue;
+        double x, y; aplica(g->pm, r[i].p[2 * j], r[i].p[2 * j + 1], &x, &y); if (x < -g->r || y < -g->r || x > L->w + g->r || y > L->h + g->r) continue;
         for (int t = 0; t < k; t++) { const double a = 2 * M_PI * t / k, b = 2 * M_PI * ((t + 1) % k) / k; s[ns++] = (Seg){(float)(x + g->r * cos(a)), (float)(y + g->r * sin(a)), (float)(x + g->r * cos(b)), (float)(y + g->r * sin(b))}; }
         x0 = fmin2(x0, (float)(x - g->r)); x1 = fmax2(x1, (float)(x + g->r)); y0 = fmin2(y0, (float)(y - g->r)); y1 = fmax2(y1, (float)(y + g->r));
     }
@@ -47,7 +47,7 @@ static void discos(Motor *M, Lista *L, Geo *g) {
 void ruta_puntos(Motor *M, Lista *L, Geo *g) {
     if (g->r > RMAX) { cronica("puntos: grandes, %zu rachas como discos", g->n); discos(M, L, g); return; }
     cronica("puntos: %zu rachas", g->n);
-    Obra o = {.w = L->w, .h = L->h, .m = g->m, .g = g}; const double r = g->r; const int q = r <= 1 ? 32 : 16, m = 2 * (int)ceil(r + 1e-9) + 1 + 1;   // sello par: cabe el disco esté donde esté
+    Obra o = {.w = L->w, .h = L->h, .m = *g->pm, .g = g}; const double r = g->r; const int q = r <= 1 ? 32 : 16, m = 2 * (int)ceil(r + 1e-9) + 1 + 1;   // sello par: cabe el disco esté donde esté
     // Se pinta la misma tabla para todas las rachas del mismo radio.
     static int tq, tm; static double tr = -1; static uint64_t *tt;
     if (tr != r) {
@@ -66,7 +66,7 @@ void ruta_puntos(Motor *M, Lista *L, Geo *g) {
     reparte((int)k, sella, &o);
     int x0 = INT32_MAX, y0 = INT32_MAX, x1 = 0, y1 = 0; for (int i = 0; i < hilos_cuantos(); i++) { x0 = imin(x0, o.k[i].x0); y0 = imin(y0, o.k[i].y0); x1 = imax(x1, o.k[i].x1); y1 = imax(y1, o.k[i].y1); }
     x0 = imax(x0, 0); y0 = imax(y0, 0); x1 = imin(x1, L->w); y1 = imin(y1, L->h);
-    if (x0 >= x1 || y0 >= y1) { static const Caja nada; *g = (Geo){.tipo = G_CAJAS, .n = 1, .v = &nada, .factor = 1}; return; }
+    if (x0 >= x1 || y0 >= y1) { *g = (Geo){.tipo = G_CAJAS, .n = 1, .factor = 1}; return; }
     o.x0 = x0; o.y0 = y0; o.cw = x1 - x0; o.cob = pide(&M->M, (size_t)o.cw * (size_t)(y1 - y0) * 4); reparte(y1 - y0, recoge, &o);
     for (int y = y0; y < y1; y++) memset((char *)bm.p + ((size_t)y * (size_t)L->w + (size_t)x0) * 8, 0, (size_t)(x1 - x0) * 8);
     *g = (Geo){.tipo = G_COB, .factor = 1, .n = 1, .cob = o.cob, .cw = o.cw, .x0 = (float)x0, .y0 = (float)y0, .x1 = (float)x1, .y1 = (float)y1};

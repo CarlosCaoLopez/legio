@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-struct Documento { fz_context *ctx; fz_document *doc; pdf_document *pdf; uint8_t *f; size_t nf; int n; uint8_t *rgb; size_t nrgb; };
+struct Documento { fz_context *ctx; fz_document *doc; pdf_document *pdf; uint8_t *f; size_t nf; int n; uint8_t *rgb; size_t nrgb; Motor *fijo; };
 static fz_context *ctx0;
 void motor_prepara(void) {
     const char *h = getenv("MOTOR_HILOS");
@@ -47,6 +47,7 @@ Documento *documento_abre(const char *ruta, int *paginas, char *err, int nerr) {
 }
 void documento_cierra(Documento *d) {
     if (!d) return;
+    if (d->fijo) { motor_suelta(d->fijo); free(d->fijo); }
     fz_drop_document(d->ctx, d->doc);
     if (d->f) munmap(d->f, d->nf);
     free(d->rgb); free(d);
@@ -79,16 +80,41 @@ static void marco(Motor *M, pdf_obj *pag, pdf_obj *her[4], double r[4], int *gir
     pdf_obj *u = pdf_dict_get(ctx, pag, PDF_NAME(UserUnit)); *uu = u ? num_de(M, u) : 1;
     if (!(*uu > 0)) falla(&M->M, "UserUnit rara");
 }
+// Baja por /Count hasta la página, sin cargar el resto del árbol. En cada nodo visitado, los hijos tienen que sumar lo que él dice y ser
+// páginas o nodos con todas las letras; si no, NULL, y la página la busca MuPDF recorriendo el árbol entero.
+static pdf_obj *baja(fz_context *ctx, pdf_document *doc, int k) {
+    pdf_obj *n = pdf_dict_get(ctx, pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root)), PDF_NAME(Pages));
+    if (doc->fwd_page_map || k < 0 || !pdf_is_int(ctx, pdf_dict_get(ctx, n, PDF_NAME(Count))) || k >= pdf_to_int(ctx, pdf_dict_get(ctx, n, PDF_NAME(Count)))) return NULL;
+    for (int hondo = 0; hondo < 32; hondo++) {
+        pdf_obj *kids = pdf_dict_get(ctx, n, PDF_NAME(Kids)), *sig = NULL; const int len = pdf_array_len(ctx, kids); int64_t suma = 0; int hoja = 0, resto = 0;
+        if (len < 1 || len > 64) return NULL;
+        for (int i = 0; i < len; i++) {
+            pdf_obj *h = pdf_array_get(ctx, kids, i), *t = pdf_dict_get(ctx, h, PDF_NAME(Type)), *c = pdf_dict_get(ctx, h, PDF_NAME(Count)); const int es = pdf_name_eq(ctx, t, PDF_NAME(Page));
+            if (!es && (!pdf_name_eq(ctx, t, PDF_NAME(Pages)) || !pdf_is_int(ctx, c) || pdf_to_int64(ctx, c) < 0 || pdf_to_int64(ctx, c) > INT32_MAX)) return NULL;
+            if (es && pdf_dict_get(ctx, h, PDF_NAME(Kids))) return NULL;
+            if (pdf_dict_get(ctx, h, PDF_NAME(Parent)) && pdf_to_num(ctx, pdf_dict_get(ctx, h, PDF_NAME(Parent))) != pdf_to_num(ctx, n)) return NULL;
+            const int64_t v = es ? 1 : pdf_to_int64(ctx, c); if (!sig && k >= suma && k < suma + v) { sig = h; hoja = es; resto = (int)(k - suma); }
+            suma += v;
+        }
+        if (!sig || suma != pdf_to_int64(ctx, pdf_dict_get(ctx, n, PDF_NAME(Count)))) return NULL;
+        if (hoja) return sig;
+        n = sig; k = resto;
+    }
+    return NULL;
+}
 static int propio(Documento *d, int n, int lado, Imagen *im) {
     fz_context *ctx = d->ctx; Motor *M = calloc(1, sizeof *M); int bien = 0; const double t0 = ahora_s();
     if (!M || !d->pdf || getenv("MOTOR_RESERVA")) { free(M); return 0; }
     M->M.tope = (size_t)14 << 30; M->M.lanza = lanza; M->M.quien = ctx; M->ctx = ctx; M->doc = d->pdf; M->fich = d->f; M->nfich = d->nf; M->rutas = (int)rutas_activas();
+    if (!d->fijo && (d->fijo = calloc(1, sizeof *d->fijo))) *d->fijo = *M;
+    M->fijo = d->fijo;
     fz_var(bien);
     fz_try(ctx) {
         pdf_obj *pag = NULL, *her[4]; double r[4], uu; int giro;
         if (!(M->rutas & R_CADENA) || !ruta_cadena(M, n - 1, &pag, her)) {
             static pdf_obj *const H[4] = {PDF_NAME(MediaBox), PDF_NAME(CropBox), PDF_NAME(Rotate), PDF_NAME(Resources)};
-            pag = pdf_lookup_page_obj(ctx, d->pdf, n - 1); for (int i = 0; pag && i < 4; i++) her[i] = pdf_dict_get_inheritable(ctx, pag, H[i]);
+            pag = baja(ctx, d->pdf, n - 1); if (!pag) pag = pdf_lookup_page_obj(ctx, d->pdf, n - 1);
+            for (int i = 0; pag && i < 4; i++) her[i] = pdf_dict_get_inheritable(ctx, pag, H[i]);
         }
         if (!pag) falla(&M->M, "página que no está");
         if (pdf_array_len(ctx, pdf_dict_get(ctx, pag, PDF_NAME(Annots)))) falla(&M->M, "anotaciones");
@@ -119,6 +145,7 @@ static int propio(Documento *d, int n, int lado, Imagen *im) {
     }
     fz_always(ctx) motor_suelta(M);
     fz_catch(ctx) { cronica("página %d a la reserva: %s", n, fz_caught_message(ctx)); fz_ignore_error(ctx); bien = 0; }
+    if (d->fijo && (!bien || d->fijo->M.total > (size_t)256 << 20)) { motor_suelta(d->fijo); free(d->fijo); d->fijo = NULL; }   // a medias, o demasiado
     free(M);
     return bien;
 }

@@ -14,10 +14,17 @@ typedef struct { const float *p; size_t n; } Racha;       // puntos sueltos en c
 typedef struct {
     uint8_t tipo; float factor;                           // la cobertura se multiplica por `factor` (guiones finísimos)
     float x0, y0, x1, y1;                                 // caja que lo contiene
-    size_t n; const void *v; const float *filas;          // filas: [y0, y1) de cada grupo de 64 piezas, si hay muchas
-    double cx, cy, r; Mat m;                              // círculo, o radio y matriz de los puntos
-    const float *cob; int cw;                             // cobertura ya calculada (G_COB), fila a fila desde (x0, y0)
+    size_t n; const void *v;                              // las piezas; NULL si es una sola caja, que va en `una`
+    union {                                               // en una página puede haber millones: que quepa en 64 bytes
+        const float *filas;                               // [y0, y1) de cada grupo de 64 piezas, solo si n > 256
+        Caja una;
+        struct { double cx, cy, r; };                     // círculo
+        const Mat *pm;                                    // puntos: su matriz (en el sitio de cx); el radio, en r
+        struct { const float *cob; int cw; };             // cobertura ya calculada (G_COB), fila a fila desde (x0, y0)
+    };
 } Geo;
+_Static_assert(sizeof(Geo) == 64, "Geo");
+EN_LINEA const Caja *cajas_de(const Geo *g) { return g->v ? g->v : &g->una; }
 typedef struct { int32_t padre, prof; Geo g; } Recorte;
 
 typedef struct { int x0, y0, w, h; float *p; } Capa;      // RGBA premultiplicado, en su sitio del lienzo
@@ -36,7 +43,7 @@ EN_LINEA Geo *geo_de(const Lista *L, const Dib *d) { return (d->lista ? L->ajena
 
 typedef struct Fuente Fuente;
 typedef struct Funcion Funcion;
-typedef struct { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *fich; size_t nfich; int prof;
+typedef struct Motor { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *fich; size_t nfich; int prof;
     VEC(fz_buffer *) bufs; VEC(pdf_obj *) objs; VEC(Fuente *) fuentes;
     VEC(struct Leido { int num; Lexico l; uint8_t *suelta; int64_t ns; }) leidos;
     VEC(struct Textura { int num, lado; uint64_t clave; pdf_obj *res; float *p; }) texturas;
@@ -44,6 +51,7 @@ typedef struct { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *f
     VEC(struct Bytes { int num; const uint8_t *p; size_t n; uint8_t *suelta; int64_t ns; }) bytes;
     VEC(struct Coste { int num; double c; }) costes;
     VEC(struct FunG { int num; Funcion *f; }) funs;
+    struct Motor *fijo;                                   // lo que sirve para otras páginas del documento (los formularios ya leídos), o NULL
     double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
 enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_TODAS = 255 };
 
