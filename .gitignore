@@ -15,3 +15,5 @@ __pycache__/
 lema
 lema-asan
 lema-tsan
+pruebas/rotos/
+.venv/

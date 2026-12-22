@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Todo lo que no mide tiempo. En un clon limpio: ./genera.sh && ./prueba.sh
+#   ./prueba.sh           lo de cada commit          ./prueba.sh todo      además 1.000 mutaciones, 20 semillas y la estabilidad de la arena
+#   ARENA=carpeta         usa esa copia de la arena; si no, .trabajo/arena (de ../pdf-arena si está; si no, de GitHub)
+# Necesita cc, make, python3 con numpy y Pillow, zlib, curl y patch.
+set -euo pipefail
+cd "$(dirname "$0")"; export PYTHONDONTWRITEBYTECODE=1; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+dice() { printf '\n== %s\n' "$*"; }
+S="-O1 -g -std=gnu17 -Wall -Wextra -pthread -D_GNU_SOURCE -ffp-contract=off -fno-math-errno -fno-trapping-math"
+case $(uname -sm) in "Darwin arm64") cpu=-mcpu=apple-m1;; *) cpu=-march=native;; esac
+dice "MuPDF y el motor, normal y con ASan y UBSan"
+terceros/mupdf.sh .trabajo > "$t/mupdf" 2>&1 || { tail -30 "$t/mupdf"; exit 1; }
+ASAN=1 terceros/mupdf.sh .trabajo > "$t/mupdf" 2>&1 || { tail -30 "$t/mupdf"; exit 1; }
+make -s; make -s asan
+dice "En el código del motor no hay nada que reconozca los ficheros"
+! grep -rniE 'singularidad|semilla|fractal|gigapixel|abismo|babel|or[aá]culo|firmamento|enigma|ovillo|cebolla|pergamino|helipuerto|generar\.py|%ronda|\bpluma\b' motor rutas gen adaptador/principal.c
+echo "nada"
+dice "Hojas y rondas emitidas por Lean"
+cp gen/hojas.h pruebas/hojas.h; cc -O3 $cpu -Wall -Wextra pruebas/hojas.c -o "$t/hojas" -lm; "$t/hojas" | head -1 | tee "$t/h"; grep -q ': 0$' "$t/h"
+dice "Inflar por trozos contra zlib, con flujos estropeados"
+cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/inflar_prueba.c motor/inflar.c motor/hilos.c -o "$t/inflar" -lz -lm; "$t/inflar" -m "${MUTACIONES_Z:-10000}" 7
+dice "PDFs que rompen cada condición"
+python3 pruebas/rotos.py --guarda | tee "$t/r" | tail -1; ! grep -E "salta y no|no salta|cambia|no es |no se parece|cae" "$t/r"
+python3 pruebas/rotos.py --binario ./lema-asan | tail -1
+dice "La arena: conformidad"
+[ -d "${ARENA:-.trabajo/arena}" ] || banco/arena.sh copia > /dev/null 2>&1
+(cd "${ARENA:-.trabajo/arena}" && python3 conforme.py todos > /dev/null && python3 hostil.py todos > /dev/null)
+banco/arena.sh conformidad | tee "$t/c" | tail -3
+python3 - "$t/c" <<'P'
+import re, sys
+r = re.findall(r'(\d+)\s*/\s*(\d+)', open(sys.argv[1]).read()); sys.exit(not r or r[-1][0] != r[-1][1])
+P
+dice "El mismo dibujo escrito de otra forma, y sin rutas"
+n=2; [ "${1:-}" != todo ] || n=20
+python3 banco/metamorfico.py --semillas "$n" | tail -1 | tee "$t/m"; grep -q " 0 fallos" "$t/m"
+dice "Mutaciones con ASan y UBSan"
+n=100; [ "${1:-}" != todo ] || n=1000
+python3 banco/mutaciones.py -n "$n" --semilla "${SEMILLA_MUTACIONES:-3}" | tail -3
+if [ "${1:-}" = todo ]; then dice "Estabilidad de la arena, con ASan"; banco/arena.sh asan | tail -4; fi
+printf '\nTodo pasa.\n'

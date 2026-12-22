@@ -7,7 +7,7 @@
 set -euo pipefail
 aqui=$(cd "$(dirname "$0")/.." && pwd); copia=${ARENA:-$aqui/.trabajo/arena}; L=${LECTOR:-lema}
 que=${1:?uso: arena.sh copia|pdfs|medir|conformidad|estabilidad|asan|interactividad}; shift
-case $que in copia) if [ -d "$copia/.git" ]; then git -C "$copia" pull --ff-only; else git clone "$aqui/../pdf-arena" "$copia"; fi; exit;; esac
+case $que in copia) if [ -d "$copia/.git" ]; then git -C "$copia" pull --ff-only; else o=$aqui/../pdf-arena; [ -d "$o/.git" ] || o=https://github.com/devruso-php-caca/pdf-arena.git; git clone "$o" "$copia"; fi; exit;; esac
 mkdir -p "$copia/lectores/bin" "$copia/lectores/bin-asan"
 if [ "$L" = lema ]; then
   cp "$aqui/adaptador/lema.json" "$copia/medir/contrincantes/lema.json"

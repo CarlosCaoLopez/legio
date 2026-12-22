@@ -47,9 +47,12 @@ void reserva_suelta(void) { for (int i = 0; i < MAX_CTX; i++) { fz_drop_context(
 
 // Plazo: MuPDF dibuja a fuerza bruta, y hay ficheros que no acabarían nunca. Pasado, se le pide que pare y la página da un error limpio.
 static struct { pthread_mutex_t m; pthread_cond_t c; int en, vencido; struct timespec fin; fz_cookie g[MAX_CTX + 1]; } P = {.m = PTHREAD_MUTEX_INITIALIZER, .c = PTHREAD_COND_INITIALIZER};
+void (*reserva_colgada)(void);
 static void *vigila(void *v) {
     (void)v; pthread_mutex_lock(&P.m);
     while (P.en) if (pthread_cond_timedwait(&P.c, &P.m, &P.fin) == ETIMEDOUT && P.en) { P.vencido = 1; for (int i = 0; i <= MAX_CTX; i++) P.g[i].abort = 1; break; }
+    // Hay bucles de MuPDF que no miran la señal (las celdas de un patrón). Si en 10 s no ha vuelto, no va a volver: que decida quien nos llama.
+    P.fin.tv_sec += 10; while (P.en && P.vencido) if (pthread_cond_timedwait(&P.c, &P.m, &P.fin) == ETIMEDOUT && P.en) { if (reserva_colgada) reserva_colgada(); break; }
     pthread_mutex_unlock(&P.m); return NULL;
 }
 static int plazo_empieza(pthread_t *h) {
