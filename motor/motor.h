@@ -1,0 +1,75 @@
+// El motor propio: interpreta un contenido, saca una lista de dibujos y la pinta por bandas. Solo acepta lo que sabe
+// dibujar bien; ante cualquier otra cosa llama a falla() y la página la dibuja el motor de reserva (reserva.c).
+#pragma once
+#include "comun.h"
+#include "orden.h"
+#include <mupdf/fitz.h>
+#include <mupdf/pdf.h>
+
+// ---- geometría, siempre en píxeles del lienzo (y hacia abajo)
+typedef struct { float x0, y0, x1, y1; } Seg;
+typedef struct { float x0, y0, x1, y1, dens; } Caja;      // rectángulo con su densidad de tinta
+enum { G_TODO, G_CAJAS, G_AREA, G_NOCERO, G_PARIMPAR, G_CIRCULO, G_PUNTOS, G_COB };
+typedef struct { const float *p; size_t n; } Racha;       // puntos sueltos en coordenadas de usuario
+typedef struct {
+    uint8_t tipo; float factor;                           // la cobertura se multiplica por `factor` (guiones finísimos)
+    float x0, y0, x1, y1;                                 // caja que lo contiene
+    size_t n; const void *v; const float *filas;          // filas: [y0, y1) de cada grupo de 64 piezas, si hay muchas
+    double cx, cy, r; Mat m;                              // círculo, o radio y matriz de los puntos
+    const float *cob; int cw;                             // cobertura ya calculada (G_COB), fila a fila desde (x0, y0)
+} Geo;
+typedef struct { int32_t padre, prof; Geo g; } Recorte;
+
+typedef struct { int x0, y0, w, h; float *p; } Capa;      // RGBA premultiplicado, en su sitio del lienzo
+enum { P_COLOR, P_CAPA, P_SOMBRA, P_PATRON, P_IMAGEN, P_GRUPO };
+typedef struct { uint8_t tipo; pdf_obj *obj, *res; Mat m; Capa capa; int nivel; const void *gs; } Pintura;   // gs: el estado que hereda un grupo
+enum { M_NORMAL, M_MULTIPLY, M_SCREEN, M_OVERLAY, M_DARKEN, M_LIGHTEN, M_DODGE, M_BURN, M_HARD, M_SOFT, M_DIFFERENCE, M_EXCLUSION, M_HUE, M_SATURATION, M_COLOR, M_LUMINOSITY };
+typedef struct { uint32_t geo; int32_t clip, pint, masc; float rgb[3], alfa; uint8_t modo; } Dib;
+typedef struct { pdf_obj *grupo; Mat m; float fondo[3]; float *p; } Mascara;   // p: w*h, calculada al preparar
+
+typedef struct {
+    int w, h, nivel; size_t trabajo;
+    VEC(Dib) d; VEC(Geo) g; VEC(Recorte) c; VEC(Pintura) p; VEC(Mascara) m;
+} Lista;
+
+typedef struct Fuente Fuente;
+typedef struct Funcion Funcion;
+typedef struct { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *fich; size_t nfich; int prof;
+    VEC(fz_buffer *) bufs; VEC(pdf_obj *) objs; VEC(Fuente *) fuentes;
+    VEC(struct Leido { int num; Lexico l; uint8_t *suelta; int64_t ns; }) leidos;
+    VEC(struct Textura { int num, lado; uint64_t clave; pdf_obj *res; float *p; }) texturas;
+    VEC(struct Bytes { int num; const uint8_t *p; size_t n; uint8_t *suelta; int64_t ns; }) bytes;
+    VEC(struct Coste { int num; double c; }) costes;
+    VEC(struct FunG { int num; Funcion *f; }) funs;
+    double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
+enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TODAS = 127 };
+
+// escena.c
+void interpreta(Motor *M, Lista *L, const Lexico *l, pdf_obj *res, Mat m, const void *gs, int32_t clip);   // gs: estado heredado, o NULL
+uint64_t clave_gs(const void *gs);                        // todo lo que un grupo hereda y puede cambiar su dibujo
+const Lexico *contenido_de(Motor *M, pdf_obj *flujo);     // de un flujo o de una lista de flujos
+Mat matriz_de(Motor *M, pdf_obj *o);                      // una /Matrix, o la identidad
+double num_de(Motor *M, pdf_obj *o);                      // un número con toda su precisión
+void recorta_caja(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]);
+void recorta_junto(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]);   // la celda de un mosaico sin huecos: un pelo mayor, para que no se vea la junta
+void motor_suelta(Motor *M);
+// pinta.c
+void pinta(Motor *M, Lista *L, float *lienzo);            // lienzo: w*h*4, premultiplicado; pinta encima de lo que haya
+void cobertura_aparte(Motor *M, const Geo *g, int w, int h, float *cob, int x0, int y0, int cw, int ch);
+void prepara_filas(Motor *M, Geo *g);
+// capas.c
+void prepara_pintura(Motor *M, Lista *L, Pintura *p, const int caja[4]);
+void prepara_mascara(Motor *M, Lista *L, Mascara *m);
+// funcion.c: funciones de PDF de tipos 2, 3 y 4
+Funcion *carga_funcion(Motor *M, pdf_obj *o, int nent, int nsal);
+void evalua(const Funcion *f, int n, const double *x, const double *y, float *sal);   // sal: n * salidas
+// rutas/
+void ruta_puntos(Motor *M, Lista *L, Geo *g);             // G_PUNTOS -> G_COB
+void ruta_recortes(Motor *M, Lista *L);                   // cadenas largas de recortes -> una sola capa
+int ruta_agujas(Motor *M, const Geo *g, int w, int h, float *cob, int x0, int y0, int cw, int ch);
+void capa_imagen(Motor *M, const Pintura *p, Capa *c);
+void capa_malla(Motor *M, const Pintura *p, Capa *c, int tipo);
+int ruta_cadena(Motor *M, int pagina, pdf_obj **pag, pdf_obj *hereda[4]);   // MediaBox, CropBox, Rotate, Resources
+// Bytes de un flujo Flate sin predictor ni cifrado, tal como están en el fichero. 0 si no es de esos.
+const uint8_t *bytes_flujo(Motor *M, pdf_obj *o, size_t *n);   // descomprimidos; se guardan hasta acabar la página
+int flujo_crudo(Motor *M, pdf_obj *o, const uint8_t **z, size_t *n);

@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-#include <setjmp.h>
 
 #define RARO(c) __builtin_expect(!!(c), 0)
 #define EN_LINEA static inline __attribute__((always_inline))
@@ -42,14 +41,14 @@ EN_LINEA double escala_de(Mat m) { return sqrt(fabs(det(m))); }
 
 // ---- memoria de una página: se pide a trozos y se suelta toda junta
 typedef struct Bloque Bloque;
-typedef struct { Bloque *lista; char *p, *fin; size_t total, tope; jmp_buf *salida; const char *motivo; } Memoria;
+typedef struct { Bloque *lista; char *p, *fin; size_t total, tope; void (*lanza)(void *, const char *); void *quien; } Memoria;   // `lanza` no vuelve
 void *pide(Memoria *m, size_t n);                         // alineada a 64, sin poner a cero; si no hay, falla()
 void *pide0(Memoria *m, size_t n);
 void suelta_todo(Memoria *m);
 _Noreturn void falla(Memoria *m, const char *motivo);     // abandona el motor propio: sigue el de reserva
 
 // Vector que crece. Solo desde el hilo principal.
-#define VEC(T) struct { T *v; size_t n, cap; }
+#define VEC(...) struct { __VA_ARGS__ *v; size_t n, cap; }
 #define EMPUJA(M, V) (*((V).n < (V).cap ? &(V).v[(V).n++] : (crece_vec((M), (void **)&(V).v, &(V).cap, (V).n, sizeof *(V).v), &(V).v[(V).n++])))
 void crece_vec(Memoria *m, void **v, size_t *cap, size_t n, size_t tam);
 

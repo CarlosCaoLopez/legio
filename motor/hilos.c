@@ -95,7 +95,7 @@ void suelta_todo(Memoria *m) {
     for (Bloque *b = m->lista, *s; b; b = s) { s = b->sig; munmap(b, b->n); }
     m->lista = NULL; m->p = m->fin = NULL; m->total = 0;
 }
-void falla(Memoria *m, const char *motivo) { m->motivo = motivo; longjmp(*m->salida, 1); }
+void falla(Memoria *m, const char *motivo) { m->lanza(m->quien, motivo); abort(); }
 void crece_vec(Memoria *m, void **v, size_t *cap, size_t n, size_t tam) {
     const size_t c = *cap ? *cap * 2 : 16;
     void *p = pide(m, c * tam);

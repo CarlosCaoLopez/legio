@@ -1,0 +1,95 @@
+#include "comun.h"
+#include "reserva.h"
+#include <pthread.h>
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+#define TAMANO(p) malloc_size(p)
+#else
+#include <malloc.h>
+#define TAMANO(p) malloc_usable_size(p)
+#endif
+
+enum { MAX_CTX = 64 };
+static const size_t TOPE = (size_t)16 << 30;              // la arena corta a los 24 GB: mejor un error limpio antes
+static pthread_mutex_t cerr[FZ_LOCK_MAX];
+static atomic_size_t usado;
+static fz_context *base, *copia[MAX_CTX];
+
+static void cierra(void *u, int l) { (void)u; pthread_mutex_lock(&cerr[l]); }
+static void abre(void *u, int l) { (void)u; pthread_mutex_unlock(&cerr[l]); }
+static void *pide_(void *u, size_t n) {
+    (void)u;
+    if (n > TOPE || atomic_load_explicit(&usado, memory_order_relaxed) > TOPE - n) return NULL;
+    void *p = malloc(n); if (p) atomic_fetch_add_explicit(&usado, TAMANO(p), memory_order_relaxed);
+    return p;
+}
+static void *cambia_(void *u, void *v, size_t n) {
+    (void)u;
+    const size_t a = v ? TAMANO(v) : 0;
+    if (n > TOPE || (n > a && atomic_load_explicit(&usado, memory_order_relaxed) > TOPE - n)) return NULL;
+    void *p = realloc(v, n); if (!p) return NULL;
+    atomic_fetch_sub_explicit(&usado, a, memory_order_relaxed); atomic_fetch_add_explicit(&usado, TAMANO(p), memory_order_relaxed);
+    return p;
+}
+static void suelta_(void *u, void *p) { (void)u; if (p) atomic_fetch_sub_explicit(&usado, TAMANO(p), memory_order_relaxed); free(p); }
+
+fz_context *reserva_contexto(void) {
+    static fz_alloc_context al = {NULL, pide_, cambia_, suelta_};
+    static fz_locks_context lo = {NULL, cierra, abre};
+    for (int i = 0; i < FZ_LOCK_MAX; i++) pthread_mutex_init(&cerr[i], NULL);
+    base = fz_new_context(&al, &lo, FZ_STORE_DEFAULT);
+    if (base) fz_register_document_handlers(base);
+    return base;
+}
+void reserva_suelta(void) { for (int i = 0; i < MAX_CTX; i++) { fz_drop_context(copia[i]); copia[i] = NULL; } fz_drop_context(base); base = NULL; }
+
+typedef struct { fz_display_list *l; fz_matrix m; int w, h, k; uint8_t *rgb; atomic_int mal; } Obra;
+static void a_rgb(fz_context *c, fz_pixmap *p, int y0, int w, uint8_t *rgb) {
+    const int alto = fz_pixmap_height(c, p); const ptrdiff_t paso = fz_pixmap_stride(c, p); const uint8_t *s = fz_pixmap_samples(c, p);
+    for (int y = 0; y < alto; y++) memcpy(rgb + (size_t)(y0 + y) * (size_t)w * 3, s + y * paso, (size_t)w * 3);
+}
+static void banda(void *v, int i, int hilo) {
+    Obra *o = v; fz_context *c = hilo ? copia[hilo] : base; fz_pixmap *p = NULL; fz_device *d = NULL;
+    const int y0 = (int)((int64_t)o->h * i / o->k), y1 = (int)((int64_t)o->h * (i + 1) / o->k);
+    if (y0 >= y1) return;
+    fz_var(p); fz_var(d);
+    fz_try(c) {
+        p = fz_new_pixmap_with_bbox(c, fz_device_rgb(c), fz_make_irect(0, y0, o->w, y1), NULL, 0);
+        fz_clear_pixmap_with_value(c, p, 255);
+        d = fz_new_draw_device(c, fz_identity, p);
+        fz_run_display_list(c, o->l, d, o->m, fz_make_rect(0, (float)y0, (float)o->w, (float)y1), NULL);
+        fz_close_device(c, d);
+        a_rgb(c, p, y0, o->w, o->rgb);
+    }
+    fz_always(c) { fz_drop_device(c, d); fz_drop_pixmap(c, p); }
+    fz_catch(c) { fz_report_error(c); atomic_store(&o->mal, 1); }
+}
+int reserva_dibuja(fz_context *ctx, fz_page *page, fz_matrix m, int w, int h, uint8_t *rgb) {
+    fz_display_list *l = NULL; fz_device *d = NULL; fz_pixmap *p = NULL; int bien = 0;
+    fz_var(l); fz_var(d); fz_var(p); fz_var(bien);
+    const int nh = imin(hilos_cuantos(), MAX_CTX);
+    for (int i = 1; i < nh; i++) if (!copia[i] && !(copia[i] = fz_clone_context(base))) return 0;
+    if (nh > 1) {
+        fz_try(ctx) {
+            l = fz_new_display_list_from_page(ctx, page);
+            Obra o = {.l = l, .m = m, .w = w, .h = h, .k = nh, .rgb = rgb};
+            reparte(o.k, banda, &o);
+            bien = !atomic_load(&o.mal);
+        }
+        fz_always(ctx) fz_drop_display_list(ctx, l);
+        fz_catch(ctx) { fz_report_error(ctx); bien = 0; }
+        if (bien) return 1;
+        cronica("reserva: la lista falla; de un tirón");
+    }
+    fz_try(ctx) {
+        p = fz_new_pixmap_with_bbox(ctx, fz_device_rgb(ctx), fz_make_irect(0, 0, w, h), NULL, 0);
+        fz_clear_pixmap_with_value(ctx, p, 255);
+        d = fz_new_draw_device(ctx, fz_identity, p);
+        fz_run_page(ctx, page, d, m, NULL);
+        fz_close_device(ctx, d);
+        a_rgb(ctx, p, 0, w, rgb);
+    }
+    fz_always(ctx) { fz_drop_device(ctx, d); fz_drop_pixmap(ctx, p); }
+    fz_catch(ctx) fz_rethrow(ctx);
+    return 1;
+}

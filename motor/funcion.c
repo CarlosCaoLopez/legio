@@ -1,0 +1,397 @@
+#include "funcion.h"
+#include <stdio.h>
+
+#define FALLA(t) falla(&M->M, t)
+static const char *const NOM[] = {"", "{", "}", "abs", "add", "and", "atan", "bitshift", "ceiling", "copy", "cos", "cvi", "cvr", "div", "dup", "eq", "exch", "exp",
+    "false", "floor", "ge", "gt", "idiv", "if", "ifelse", "index", "le", "ln", "log", "lt", "mod", "mul", "ne", "neg", "not", "or", "pop",
+    "roll", "round", "sin", "sqrt", "sub", "true", "truncate", "xor"};
+
+static Ps *lee_ps(Motor *M, const uint8_t *t, size_t n, size_t *np) {
+    VEC(Ps) v = {0}; const uint8_t *p = t, *fin = t + n; int prof = 0;
+    static uint8_t tabla[4096]; static int hecha;         // dispersión de los nombres: la primera letra, la última y el largo
+    #define CLAVE(p, l) (((unsigned)(p)[0] * 31u + (unsigned)(p)[(l) - 1] * 7u + (unsigned)(p)[(l) / 2] * 131u + (unsigned)(l) * 257u) & 4095u)
+    if (!hecha) { for (int i = 3; i < PS_FIN; i++) { unsigned k = CLAVE((const uint8_t *)NOM[i], strlen(NOM[i])); while (tabla[k]) k = (k + 1) & 4095u; tabla[k] = (uint8_t)i; } hecha = 1; }
+    for (;;) {
+        while (p < fin && es_blanco(*p)) p++;
+        if (p >= fin) break;
+        if (*p == '%') { while (p < fin && *p != '\n' && *p != '\r') p++; continue; }
+        if (*p == '{') { prof++; p++; EMPUJA(&M->M, v) = (Ps){PS_ABRE, 0, 0}; continue; }
+        if (*p == '}') { if (--prof < 0) FALLA("función: llave de más"); p++; EMPUJA(&M->M, v) = (Ps){PS_CIERRA, 0, 0}; if (!prof) break; continue; }
+        if ((uint8_t)(*p - '0') < 10 || *p == '-' || *p == '+' || *p == '.') {
+            double d; const uint8_t *q = lee_numero(p, fin, &d); if (!q) FALLA("función: número raro");
+            const int ent = !memchr(p, '.', (size_t)(q - p));
+            if (q < fin && (*q == 'e' || *q == 'E' || *q == '#')) FALLA("función: número raro");
+            EMPUJA(&M->M, v) = (Ps){PS_NUM, (uint8_t)ent, d}; p = q; continue;
+        }
+        const uint8_t *q = p; while (q < fin && *q >= 'a' && *q <= 'z') q++;
+        const size_t l = (size_t)(q - p); if (!l || l > 8) FALLA("función: palabra rara");
+        unsigned k = CLAVE(p, l); while (tabla[k] && (strlen(NOM[tabla[k]]) != l || memcmp(NOM[tabla[k]], p, l))) k = (k + 1) & 4095u;
+        if (!tabla[k]) FALLA("función: operador que no existe");
+        EMPUJA(&M->M, v) = (Ps){tabla[k], 0, 0}; p = q;
+    }
+    if (prof || !v.n || v.v[0].op != PS_ABRE) FALLA("función: llaves sin cerrar");
+    *np = v.n;
+    return v.v;
+}
+
+// ---- un trozo: ejecución con símbolos sobre un grafo sin nodos repetidos
+typedef struct { Motor *M; VEC(Nodo) n; int32_t *disp; size_t nd; VEC(int32_t) p; int prof; } Simb;
+static double calcula(int op, double a, double b, double c);
+static uint64_t mezcla64(uint64_t h) { h ^= h >> 33; h *= UINT64_C(0xff51afd7ed558ccd); h ^= h >> 33; h *= UINT64_C(0xc4ceb9fe1a85ec53); return h ^ (h >> 33); }
+static uint64_t huella(const Nodo *n) { uint64_t k; memcpy(&k, &n->k, 8); return mezcla64(mezcla64(mezcla64((uint64_t)n->op * 1000003u + (uint32_t)n->a) + (uint32_t)n->b) + (uint32_t)n->c + mezcla64(k)); }
+static int32_t nodo(Simb *S, Nodo n) {
+    Motor *M = S->M;
+    if ((S->n.n + 1) * 2 > S->nd) {
+        S->nd = S->nd ? S->nd * 2 : 256; S->disp = pide0(&M->M, S->nd * 4); if (S->nd * 4 <= 1u << 20) memset(S->disp, 0, S->nd * 4);
+        for (size_t i = 0; i < S->n.n; i++) { size_t h = huella(&S->n.v[i]) & (S->nd - 1); while (S->disp[h]) h = (h + 1) & (S->nd - 1); S->disp[h] = (int32_t)i + 1; }
+    }
+    size_t h = huella(&n) & (S->nd - 1);
+    for (; S->disp[h]; h = (h + 1) & (S->nd - 1)) { const Nodo *m = &S->n.v[S->disp[h] - 1]; if (m->op == n.op && m->a == n.a && m->b == n.b && m->c == n.c && !memcmp(&m->k, &n.k, 8)) return S->disp[h] - 1; }
+    if (S->n.n > 50000000) FALLA("función larguísima");
+    EMPUJA(&M->M, S->n) = n; S->disp[h] = (int32_t)S->n.n;
+    return (int32_t)S->n.n - 1;
+}
+static int32_t kte(Simb *S, double v, int logico) { return nodo(S, (Nodo){.op = F_CONST, .logico = (uint8_t)logico, .a = -1, .b = -1, .c = logico, .k = v}); }
+static int es_k(Simb *S, int32_t a) { return S->n.v[a].op == F_CONST; }
+// Reescrituras que no cambian ni un bit (salvo el signo de un cero): a-b = a+(-b), -(a+b) = -a + -b, x+x = 2x, y no(a<b) = b<=a.
+static int32_t hace(Simb *S, int op, int32_t a, int32_t b, int32_t c) {
+    const Nodo *N = S->n.v; int log = op == F_LT || op == F_LE || op == F_EQ || op == F_NOT || op == F_Y || op == F_O || op == F_XO;
+    if (op == F_SEL) { if (b == c) return b; if (es_k(S, a)) return N[a].k != 0 ? b : c; log = N[b].logico; }
+    else if (es_k(S, a) && (b < 0 || es_k(S, b))) return kte(S, calcula(op, N[a].k, b < 0 ? 0 : N[b].k, 0), log);
+    if (op == F_NEG) {
+        if (N[a].op == F_NEG) return N[a].a;
+        if (N[a].op == F_ADD) { const int32_t x = N[a].a, y = N[a].b, u = hace(S, F_NEG, x, -1, -1), v = hace(S, F_NEG, y, -1, -1); return hace(S, F_ADD, u, v, -1); }
+    }
+    if (op == F_NOT) {
+        if (N[a].op == F_NOT) return N[a].a;
+        if (N[a].op == F_LT) return hace(S, F_LE, N[a].b, N[a].a, -1);
+        if (N[a].op == F_LE) return hace(S, F_LT, N[a].b, N[a].a, -1);
+    }
+    if (op == F_ADD && a == b) return hace(S, F_MUL, kte(S, 2, 0), a, -1);
+    if ((op == F_ADD || op == F_MUL || op == F_EQ || op == F_Y || op == F_O || op == F_XO || op == F_IY || op == F_IO || op == F_IXO) && a > b) { const int32_t t = a; a = b; b = t; }
+    return nodo(S, (Nodo){.op = (uint8_t)op, .logico = (uint8_t)log, .a = a, .b = b, .c = c});
+}
+static int32_t saca(Simb *S) { Motor *M = S->M; if (!S->p.n) FALLA("función: pila vacía"); return S->p.v[--S->p.n]; }
+static int32_t saca_num(Simb *S) { const int32_t a = saca(S); Motor *M = S->M; if (S->n.v[a].logico) FALLA("función: tipos"); return a; }
+static void mete(Simb *S, int32_t a) { Motor *M = S->M; if (S->p.n >= 100) FALLA("función: pila llena"); EMPUJA(&M->M, S->p) = a; }
+static int saca_ent(Simb *S) { Motor *M = S->M; const int32_t a = saca_num(S); if (!es_k(S, a) || S->n.v[a].k != trunc(S->n.v[a].k) || fabs(S->n.v[a].k) > 1e6) FALLA("función: índice que no es una constante"); return (int)S->n.v[a].k; }
+static size_t cierra(const Ps *p, size_t i, size_t n) { int d = 0; for (; i < n; i++) { if (p[i].op == PS_ABRE) d++; else if (p[i].op == PS_CIERRA && !--d) return i; } return n; }
+
+static void simula(Simb *S, const Ps *p, size_t n) {
+    Motor *M = S->M; int32_t a, b;
+    if (++S->prof > 40) FALLA("función: demasiadas llaves");
+    for (size_t i = 0; i < n; i++) switch (p[i].op) {
+        case PS_NUM: mete(S, kte(S, p[i].v, 0)); break;
+        case PS_true: mete(S, kte(S, 1, 1)); break;
+        case PS_false: mete(S, kte(S, 0, 1)); break;
+        case PS_ABRE: {
+            const size_t c1 = cierra(p, i, n); size_t c2 = 0; if (c1 + 1 >= n) FALLA("función: bloque suelto");
+            if (p[c1 + 1].op == PS_ABRE) { c2 = cierra(p, c1 + 1, n); if (c2 + 1 >= n || p[c2 + 1].op != PS_ifelse) FALLA("función: bloque suelto"); } else if (p[c1 + 1].op != PS_if) FALLA("función: bloque suelto");
+            const int32_t c = saca(S); if (!S->n.v[c].logico) FALLA("función: condición que no es lógica");
+            int32_t t[100], u[100]; const size_t k = S->p.n; memcpy(t, S->p.v, k * 4);
+            simula(S, p + i + 1, c1 - i - 1); const size_t k1 = S->p.n; memcpy(u, S->p.v, k1 * 4);
+            S->p.n = 0; for (size_t j = 0; j < k; j++) mete(S, t[j]);
+            if (c2) simula(S, p + c1 + 2, c2 - c1 - 2);
+            if (S->p.n != k1) FALLA("función: las ramas dejan pilas distintas");
+            for (size_t j = 0; j < k1; j++) { if (S->n.v[u[j]].logico != S->n.v[S->p.v[j]].logico) FALLA("función: tipos"); S->p.v[j] = hace(S, F_SEL, c, u[j], S->p.v[j]); }
+            i = (c2 ? c2 : c1) + 1; break;
+        }
+        #define UNO(X) a = saca_num(S); mete(S, hace(S, X, a, -1, -1)); break
+        #define DOS(X) b = saca_num(S); a = saca_num(S); mete(S, hace(S, X, a, b, -1)); break
+        case PS_abs: UNO(F_ABS);
+        case PS_ceiling: UNO(F_TECHO);
+        case PS_floor: UNO(F_SUELO);
+        case PS_round: UNO(F_REDON);
+        case PS_truncate: case PS_cvi: UNO(F_TRUNC);
+        case PS_cvr: a = saca_num(S); mete(S, a); break;
+        case PS_cos: UNO(F_COS);
+        case PS_sin: UNO(F_SIN);
+        case PS_sqrt: UNO(F_SQRT);
+        case PS_ln: UNO(F_LN);
+        case PS_log: UNO(F_LOG);
+        case PS_neg: UNO(F_NEG);
+        case PS_add: DOS(F_ADD);
+        case PS_mul: DOS(F_MUL);
+        case PS_sub: b = saca_num(S); a = saca_num(S); b = hace(S, F_NEG, b, -1, -1); mete(S, hace(S, F_ADD, a, b, -1)); break;
+        case PS_div: DOS(F_DIV);
+        case PS_idiv: DOS(F_IDIV);
+        case PS_mod: DOS(F_MOD);
+        case PS_atan: DOS(F_ATAN);
+        case PS_exp: DOS(F_EXP);
+        case PS_bitshift: DOS(F_DESP);
+        case PS_lt: DOS(F_LT);
+        case PS_le: DOS(F_LE);
+        case PS_gt: b = saca_num(S); a = saca_num(S); mete(S, hace(S, F_LT, b, a, -1)); break;
+        case PS_ge: b = saca_num(S); a = saca_num(S); mete(S, hace(S, F_LE, b, a, -1)); break;
+        case PS_eq: case PS_ne: b = saca(S); a = saca(S); a = hace(S, F_EQ, a, b, -1); mete(S, p[i].op == PS_ne ? hace(S, F_NOT, a, -1, -1) : a); break;
+        case PS_not: a = saca(S); mete(S, hace(S, S->n.v[a].logico ? F_NOT : F_INOT, a, -1, -1)); break;
+        case PS_and: case PS_or: case PS_xor: {
+            b = saca(S); a = saca(S); const int l = S->n.v[a].logico; if (l != S->n.v[b].logico) FALLA("función: tipos");
+            mete(S, hace(S, p[i].op == PS_and ? (l ? F_Y : F_IY) : p[i].op == PS_or ? (l ? F_O : F_IO) : (l ? F_XO : F_IXO), a, b, -1)); break;
+        }
+        case PS_dup: a = saca(S); mete(S, a); mete(S, a); break;
+        case PS_pop: saca(S); break;
+        case PS_exch: b = saca(S); a = saca(S); mete(S, b); mete(S, a); break;
+        case PS_copy: { const int k = saca_ent(S); if (k < 0 || (size_t)k > S->p.n) FALLA("función: copy"); const size_t h = S->p.n - (size_t)k; for (int j = 0; j < k; j++) mete(S, S->p.v[h + (size_t)j]); break; }
+        case PS_index: { const int k = saca_ent(S); if (k < 0 || (size_t)k >= S->p.n) FALLA("función: index"); mete(S, S->p.v[S->p.n - 1 - (size_t)k]); break; }
+        case PS_roll: {
+            int j = saca_ent(S); const int k = saca_ent(S); if (k < 0 || (size_t)k > S->p.n) FALLA("función: roll");
+            if (!k) break;
+            j = ((j % k) + k) % k; int32_t t[100], *q = S->p.v + S->p.n - (size_t)k; memcpy(t, q, (size_t)k * 4); for (int m = 0; m < k; m++) q[(m + j) % k] = t[m];
+            break;
+        }
+        default: FALLA("función: operador fuera de sitio");
+    }
+    S->prof--;
+}
+
+// Compila órdenes que parten de una pila de `nent` valores (los de `logica` son lógicos).
+static Trozo *compila(Motor *M, const Ps *p, size_t n, int nent, const uint8_t *logica) {
+    Simb S = {.M = M}; Trozo *t = pide0(&M->M, sizeof *t);
+    for (int i = 0; i < nent; i++) mete(&S, nodo(&S, (Nodo){.op = F_ENT, .logico = logica[i], .a = i, .b = -1, .c = -1}));
+    simula(&S, p, n);
+    t->nent = nent; t->nsal = (int)S.p.n; t->logica = pide(&M->M, S.p.n + 1);
+    // Se renumera por orden de uso desde las salidas: la forma normal no depende de en qué orden se escribió, solo de qué se calcula.
+    const size_t N = S.n.n; int32_t *nu = pide(&M->M, N * 4 + 4); memset(nu, 255, N * 4); VEC(int32_t) pila = {0}; Nodo *f = pide(&M->M, N * sizeof *f + 64); size_t nf = 0;
+    for (size_t s = 0; s < S.p.n; s++) {
+        t->logica[s] = S.n.v[S.p.v[s]].logico; EMPUJA(&M->M, pila) = S.p.v[s];
+        while (pila.n) {
+            const int32_t x = pila.v[pila.n - 1]; Nodo m = S.n.v[x]; if (nu[x] >= 0) { pila.n--; continue; }
+            const int hoja = m.op == F_ENT || m.op == F_CONST; int falta = 0;
+            if (!hoja) { const int32_t h[3] = {m.c, m.b, m.a}; for (int j = 0; j < 3; j++) if (h[j] >= 0 && nu[h[j]] < 0) { EMPUJA(&M->M, pila) = h[j]; falta = 1; } }
+            if (falta) continue;
+            if (!hoja) { m.a = m.a < 0 ? -1 : nu[m.a]; m.b = m.b < 0 ? -1 : nu[m.b]; m.c = m.c < 0 ? -1 : nu[m.c]; }
+            nu[x] = (int32_t)nf; f[nf++] = m; pila.n--;
+        }
+    }
+    t->nn = nf; t->n = f; t->raiz = pide(&M->M, S.p.n * 4 + 4);
+    for (size_t s = 0; s < S.p.n; s++) t->raiz[s] = nu[S.p.v[s]];
+    // Registros: 0..nent-1 las entradas (de solo lectura), después los de trabajo, al final las constantes.
+    int32_t *uso = pide(&M->M, nf * 4 + 4), *reg = pide(&M->M, nf * 4 + 4); VEC(int32_t) libre = {0}; int nr = nent;
+    for (size_t i = 0; i < nf; i++) { uso[i] = -1; if (f[i].op != F_ENT && f[i].op != F_CONST) { const int32_t h[3] = {f[i].a, f[i].b, f[i].c}; for (int j = 0; j < 3; j++) if (h[j] >= 0) uso[h[j]] = (int32_t)i; } }
+    for (int s = 0; s < t->nsal; s++) uso[t->raiz[s]] = INT32_MAX;
+    size_t nk = 0; for (size_t i = 0; i < nf; i++) nk += f[i].op == F_CONST;
+    t->k = pide(&M->M, nk * 8 + 8); t->ins = pide(&M->M, nf * sizeof(Ins) + 64);
+    for (size_t i = 0; i < nf; i++) {
+        if (f[i].op == F_ENT) { reg[i] = f[i].a; continue; }
+        if (f[i].op == F_CONST) { reg[i] = -1 - (int32_t)t->nk; t->k[t->nk++] = f[i].k; continue; }
+        const int32_t h[3] = {f[i].a, f[i].b, f[i].c};
+        const int32_t d = libre.n ? libre.v[--libre.n] : nr++;   // el destino no coincide con ninguna entrada
+        for (int j = 0; j < 3; j++) if (h[j] >= 0 && uso[h[j]] == (int32_t)i && reg[h[j]] >= nent && !(j && h[j] == h[0]) && !(j == 2 && h[2] == h[1])) EMPUJA(&M->M, libre) = reg[h[j]];
+        reg[i] = d; t->ins[t->ni++] = (Ins){f[i].op, d, h[0] < 0 ? 0 : reg[h[0]], h[1] < 0 ? 0 : reg[h[1]], h[2] < 0 ? 0 : reg[h[2]]};
+    }
+    t->rk = nr; t->nreg = nr + (int)nk; t->sal = pide(&M->M, (size_t)t->nsal * 4 + 4);
+    #define FIJA(r) if ((r) < 0) (r) = t->rk + (-1 - (r))
+    for (size_t i = 0; i < t->ni; i++) { FIJA(t->ins[i].a); FIJA(t->ins[i].b); FIJA(t->ins[i].c); }
+    for (int s = 0; s < t->nsal; s++) { t->sal[s] = reg[t->raiz[s]]; FIJA(t->sal[s]); }
+    return t;
+}
+static int mismo(const Trozo *a, const Trozo *b) {
+    if (a->nent != b->nent || a->nsal != b->nsal || a->nn != b->nn || memcmp(a->raiz, b->raiz, (size_t)a->nsal * 4)) return 0;
+    for (size_t i = 0; i < a->nn; i++) { const Nodo *x = &a->n[i], *y = &b->n[i]; if (x->op != y->op || x->logico != y->logico || x->a != y->a || x->b != y->b || x->c != y->c || memcmp(&x->k, &y->k, 8)) return 0; }
+    return 1;
+}
+// ¿La casilla s es un contador? Solo se suma una constante o se cambia por algo que no depende de ella, y nadie más la mira.
+static int depende(const Trozo *t, int32_t x, int s, uint8_t *v) {   // v: 0 sin ver, 1 no, 2 sí
+    if (x < 0) return 0;
+    if (v[x]) return v[x] == 2;
+    const Nodo *n = &t->n[x]; int r;
+    if (n->op == F_ENT) r = n->a == s; else if (n->op == F_CONST) r = 0; else r = depende(t, n->a, s, v) | depende(t, n->b, s, v) | depende(t, n->c, s, v);
+    v[x] = r ? 2 : 1; return r;
+}
+static int afin(const Trozo *t, int32_t x, int s, uint8_t *v) {
+    if (!depende(t, x, s, v)) return 1;
+    const Nodo *n = &t->n[x];
+    if (n->op == F_ENT) return 1;
+    if (n->op == F_ADD) return (t->n[n->a].op == F_CONST && afin(t, n->b, s, v)) || (t->n[n->b].op == F_CONST && afin(t, n->a, s, v));
+    if (n->op == F_SEL) return !depende(t, n->a, s, v) && afin(t, n->b, s, v) && afin(t, n->c, s, v);
+    return 0;
+}
+static int contador(Motor *M, const Trozo *t, int s) {
+    if (t->nn > 4000) return 0;
+    uint8_t *v = pide0(&M->M, t->nn + 1);
+    for (int i = 0; i < t->nsal; i++) if (i == s ? !afin(t, t->raiz[i], s, v) : depende(t, t->raiz[i], s, v)) return 0;
+    return 1;
+}
+static void carga_ps(Motor *M, Funcion *f, pdf_obj *o) {
+    fz_buffer *b = pdf_load_stream(M->ctx, o); unsigned char *t; EMPUJA(&M->M, M->bufs) = b; const size_t nt = fz_buffer_storage(M->ctx, b, &t);
+    size_t n; const Ps *p = lee_ps(M, t, nt, &n); p++; n -= 2; f->ops = n;
+    VEC(Trozo *) tr = {0}; VEC(int32_t) id = {0}; uint8_t log[100] = {0}; int prof = f->nent;
+    if ((M->rutas & R_RONDAS) && f->nent == 2 && (f->rondas = busca_rondas(M, p, n, f))) { const size_t k = rondas_fin(f->rondas); p += k; n -= k; prof = 2; }
+    // Se corta detrás de cada `if` de fuera. Trozos con las mismas órdenes se compilan una vez.
+    size_t nif = 0; for (size_t i = 0, d = 0; i < n; i++) { if (p[i].op == PS_ABRE) d++; else if (p[i].op == PS_CIERRA) d--; else if (!d && (p[i].op == PS_if || p[i].op == PS_ifelse)) nif++; }
+    const int cortar = nif >= 8 && (M->rutas & R_BUCLE); size_t ini = 0;
+    VEC(struct { uint64_t h; size_t i, n; int id, prof; }) visto = {0};
+    for (size_t i = 0, d = 0; i <= n; i++) {
+        if (i < n) { if (p[i].op == PS_ABRE) d++; else if (p[i].op == PS_CIERRA) d--; if (!cortar || d || (p[i].op != PS_if && p[i].op != PS_ifelse)) continue; } else if (ini == n && tr.n) break;
+        const size_t fin = i < n ? i + 1 : n; uint64_t h = (uint64_t)prof;
+        for (size_t j = ini; j < fin; j++) { uint64_t k; memcpy(&k, &p[j].v, 8); h = mezcla64(h * 31 + p[j].op + k); }
+        for (int j = 0; j < prof; j++) h = h * 3 + log[j];
+        int este = -1;
+        for (size_t j = 0; j < visto.n && este < 0; j++) if (visto.v[j].h == h && visto.v[j].n == fin - ini && visto.v[j].prof == prof) {
+            int ig = 1; for (size_t k = 0; k < fin - ini && ig; k++) { const Ps *a = &p[ini + k], *c = &p[visto.v[j].i + k]; ig = a->op == c->op && !memcmp(&a->v, &c->v, 8); }
+            if (ig) este = visto.v[j].id;
+        }
+        if (este < 0) {
+            Trozo *t1 = compila(M, p + ini, fin - ini, prof, log); este = (int)tr.n;
+            for (size_t j = 0; j < tr.n; j++) if (mismo(tr.v[j], t1)) { este = (int)j; break; }
+            if (este == (int)tr.n) EMPUJA(&M->M, tr) = t1;
+            if (visto.n < 4096) { size_t j = visto.n; (void)EMPUJA(&M->M, visto); visto.v[j].h = h; visto.v[j].i = ini; visto.v[j].n = fin - ini; visto.v[j].id = este; visto.v[j].prof = prof; }
+        }
+        EMPUJA(&M->M, id) = este; prof = tr.v[este]->nsal; memcpy(log, tr.v[este]->logica, (size_t)prof); ini = fin;
+        if (i >= n) break;
+    }
+    if (prof < f->nsal) FALLA("función: faltan salidas");
+    for (int i = prof - f->nsal; i < prof; i++) if (log[i]) FALLA("función: salida lógica");
+    // Repeticiones con periodo de 1 a 4 trozos.
+    f->t = pide(&M->M, id.n * sizeof *f->t + 8); f->nt = (int)id.n; for (size_t i = 0; i < id.n; i++) f->t[i] = tr.v[id.v[i]];
+    VEC(Vuelta) v = {0};
+    for (size_t i = 0; i < id.n;) {
+        size_t mejor = 1, per = 1;
+        for (size_t q = 1; q <= 4 && i + q <= id.n; q++) { size_t k = i + q; while (k < id.n && id.v[k] == id.v[k - q]) k++; const size_t r = (k - i) / q; if (r >= 4 && r * q > mejor * per) { mejor = r; per = q; } }
+        Vuelta w = {.ini = (int)i, .per = (int)per, .veces = (int64_t)mejor}; const Trozo *a = f->t[i];
+        if (mejor >= 4 && a->nent == f->t[i + per - 1]->nsal && a->nent <= 64) {
+            for (int s = 0; s < a->nent; s++) { w.cont[s] = 1; for (size_t q = 0; q < per; q++) if (f->t[i + q]->nent != a->nent || !contador(M, f->t[i + q], s)) { w.cont[s] = 0; break; } w.hay_cont |= w.cont[s]; }
+            f->bucles++;
+        }
+        EMPUJA(&M->M, v) = w; i += mejor * per;
+    }
+    f->v = v.v; f->nv = (int)v.n;
+    for (int i = 0; i < f->nt; i++) { f->maxreg = imax(f->maxreg, f->t[i]->nreg); f->maxpila = imax(f->maxpila, imax(f->t[i]->nent, f->t[i]->nsal)); }
+    cronica("función: %zu órdenes, %d trozos (%zu distintos), %d tandas, %d repetidas%s", f->ops, f->nt, tr.n, f->nv, f->bucles, f->rondas ? ", con rondas" : "");
+}
+
+// ---- evaluación
+static const double GR = M_PI / 180;
+static double seno(double g) { g = fmod(g, 360); if (g == 0 || g == 180 || g == -180) return 0; if (g == 90 || g == -270) return 1; if (g == 270 || g == -90) return -1; return sin(g * GR); }
+static double coseno(double g) { g = fabs(fmod(g, 360)); if (g == 0) return 1; if (g == 90 || g == 270) return 0; if (g == 180) return -1; return cos(g * GR); }
+static double arco(double a, double b) { double g = atan2(a, b) / GR; return g < 0 ? g + 360 : g; }
+static int32_t ent32(double v) { return v >= -2147483648.0 && v <= 2147483647.0 ? (int32_t)v : 0; }
+static double desplaza(double a, double b) { const uint32_t u = (uint32_t)ent32(a); const int k = ent32(b); return (double)(int32_t)(k <= -32 || k >= 32 ? 0 : k >= 0 ? u << k : u >> -k); }
+static double resto(double a, double b) { a = trunc(a); b = trunc(b); return b != 0 ? a - trunc(a / b) * b : 0; }
+static double calcula(int op, double a, double b, double c) {
+    switch (op) {
+    case F_ADD: return a + b; case F_MUL: return a * b; case F_NEG: return -a; case F_DIV: return a / b; case F_IDIV: b = trunc(b); return b != 0 ? trunc(trunc(a) / b) : 0; case F_MOD: return resto(a, b);
+    case F_LT: return a < b; case F_LE: return a <= b; case F_EQ: return a == b; case F_NOT: return a == 0; case F_Y: return a != 0 && b != 0; case F_O: return a != 0 || b != 0; case F_XO: return (a != 0) != (b != 0);
+    case F_INOT: return ~ent32(a); case F_IY: return ent32(a) & ent32(b); case F_IO: return ent32(a) | ent32(b); case F_IXO: return ent32(a) ^ ent32(b); case F_DESP: return desplaza(a, b);
+    case F_SEL: return a != 0 ? b : c; case F_ABS: return fabs(a); case F_SQRT: return sqrt(a); case F_SIN: return seno(a); case F_COS: return coseno(a); case F_ATAN: return arco(a, b);
+    case F_EXP: return pow(a, b); case F_LN: return log(a); case F_LOG: return log10(a); case F_TRUNC: return trunc(a); case F_SUELO: return floor(a); case F_TECHO: return ceil(a); case F_REDON: return floor(a + 0.5);
+    }
+    return 0;
+}
+typedef double Lote[LOTE] __attribute__((aligned(64)));
+static void corre(const Trozo *t, Lote *r) {
+    for (size_t i = 0; i < t->ni; i++) {
+        const Ins s = t->ins[i]; double *restrict d = r[s.d]; const double *a = r[s.a], *b = r[s.b], *c = r[s.c];
+        #define CADA(e) for (int k = 0; k < LOTE; k++) d[k] = (e); break
+        switch (s.op) {
+        case F_ADD: CADA(a[k] + b[k]);
+        case F_MUL: CADA(a[k] * b[k]);
+        case F_NEG: CADA(-a[k]);
+        case F_DIV: CADA(a[k] / b[k]);
+        case F_LT: CADA(a[k] < b[k] ? 1. : 0.);
+        case F_LE: CADA(a[k] <= b[k] ? 1. : 0.);
+        case F_SEL: CADA(a[k] != 0 ? b[k] : c[k]);
+        case F_ABS: CADA(fabs(a[k]));
+        case F_SQRT: CADA(sqrt(a[k]));
+        case F_TRUNC: CADA(trunc(a[k]));
+        case F_SUELO: CADA(floor(a[k]));
+        case F_MOD: CADA(resto(a[k], b[k]));
+        default: CADA(calcula(s.op, a[k], b[k], c[k]));
+        }
+    }
+}
+static void pon_ktes(const Trozo *t, Lote *r) { for (size_t i = 0; i < t->nk; i++) for (int k = 0; k < LOTE; k++) r[(size_t)t->rk + i][k] = t->k[i]; }
+static void un_trozo(const Trozo *t, Lote *r, Lote *p, Lote *q) {   // pila p -> p, con r de trabajo y q de paso
+    memcpy(r, p, (size_t)t->nent * sizeof(Lote)); corre(t, r);
+    for (int s = 0; s < t->nsal; s++) memcpy(q[s], r[t->sal[s]], sizeof(Lote));
+    memcpy(p, q, (size_t)t->nsal * sizeof(Lote));
+}
+// Una tanda repetida. El estado de un carril es función del anterior: si vuelve a uno que ya tuvo, lo que queda se sabe.
+// Los contadores no entran en la comparación; se mira lo que avanzan en una vuelta entera ya dentro del ciclo.
+static void tanda(const Funcion *f, const Vuelta *w, Lote *r, Lote *p, Lote *q, Lote *g, Lote *fin) {
+    enum { PASO = 16 };
+    const int ne = f->t[w->ini]->nent; int fase[LOTE] = {0}; int64_t i = 0, gi = 0, prox = PASO, lam[LOTE], hasta[LOTE]; int quedan = LOTE; double dif[64];
+    Lote *c1 = fin + ne;                                  // contadores al cerrar el primer ciclo
+    memcpy(g, p, (size_t)ne * sizeof(Lote));
+    if (w->per == 1) pon_ktes(f->t[w->ini], r);
+    while (i < w->veces) {
+        const int64_t e = i + PASO <= w->veces ? PASO : 1;
+        for (int64_t k = 0; k < e; k++) for (int j = 0; j < w->per; j++) { const Trozo *t = f->t[w->ini + j]; if (w->per > 1) pon_ktes(t, r); un_trozo(t, r, p, q); }
+        i += e;
+        for (int k = 0; k < LOTE; k++) {
+            if (fase[k] == 3) continue;
+            if (fase[k] == 0 && e == PASO) {
+                int ig = 1; for (int s = 0; s < ne && ig; s++) ig = w->cont[s] || !memcmp(&p[s][k], &g[s][k], 8);
+                if (ig) { lam[k] = i - gi; fase[k] = 1; hasta[k] = i + lam[k]; for (int s = 0; s < ne; s++) c1[s][k] = p[s][k]; int quieto = 1; for (int s = 0; s < ne; s++) quieto &= !memcmp(&p[s][k], &g[s][k], 8); if (quieto) hasta[k] = i; }
+            }
+            if (fase[k] == 1 && i == hasta[k]) {           // una vuelta más, dentro del ciclo: así avanzan los contadores
+                const int64_t queda = w->veces - i, m = queda / lam[k];
+                for (int s = 0; s < ne; s++) { dif[s] = w->cont[s] ? (p[s][k] - c1[s][k]) * (double)m : 0; fin[s][k] = dif[s]; }
+                hasta[k] = i + queda % lam[k]; fase[k] = 2;
+            }
+            if (fase[k] == 2 && i == hasta[k]) { for (int s = 0; s < ne; s++) fin[s][k] = w->cont[s] ? p[s][k] + fin[s][k] : p[s][k]; fase[k] = 3; quedan--; }
+        }
+        if (!quedan) break;
+        if (i >= prox) { gi = i; prox = i * 2; for (int k = 0; k < LOTE; k++) if (!fase[k]) for (int s = 0; s < ne; s++) g[s][k] = p[s][k]; }
+    }
+    for (int k = 0; k < LOTE; k++) if (fase[k] == 3) for (int s = 0; s < ne; s++) p[s][k] = fin[s][k];
+}
+static void evalua_ps(const Funcion *f, int n, const double *x, const double *y, float *sal) {
+    const size_t mp = (size_t)f->maxpila + 2, tot = (size_t)f->maxreg + mp * 5; Lote *r = aligned_alloc(64, tot * sizeof(Lote)); if (!r) { memset(sal, 0, (size_t)n * (size_t)f->nsal * 4); return; }
+    Lote *p = r + f->maxreg, *q = p + mp, *g = q + mp, *fin = g + mp;
+    double *ron = f->rondas ? aligned_alloc(64, (size_t)(n + LOTE) * 16) : NULL; if (ron) evalua_rondas(f->rondas, n, x, y, ron);
+    const int unico = f->nv == 1 && f->v[0].veces == 1 && f->v[0].per == 1; if (unico) pon_ktes(f->t[0], r);
+    for (int i = 0; i < n; i += LOTE) {
+        const int m = imin(LOTE, n - i);
+        for (int k = 0; k < LOTE; k++) { const int j = i + (k < m ? k : m - 1); if (ron) { p[0][k] = ron[2 * j]; p[1][k] = ron[2 * j + 1]; } else { p[0][k] = x[j]; if (f->nent > 1) p[1][k] = y[j]; } }
+        for (int v = 0; v < f->nv; v++) {
+            const Vuelta *w = &f->v[v];
+            if (w->veces == 1) { for (int j = 0; j < w->per; j++) { const Trozo *t = f->t[w->ini + j]; if (!unico) pon_ktes(t, r); un_trozo(t, r, p, q); } } else tanda(f, w, r, p, q, g, fin);
+        }
+        const int ult = f->t[f->nt - 1]->nsal - f->nsal;
+        for (int k = 0; k < m; k++) for (int s = 0; s < f->nsal; s++) { double z = p[ult + s][k]; const double a = f->ran[2 * s], b = f->ran[2 * s + 1]; z = z > a ? (z < b ? z : b) : a; sal[(size_t)(i + k) * (size_t)f->nsal + (size_t)s] = (float)z; }
+    }
+    free(r); free(ron);
+}
+static void evalua1(const Funcion *f, double x, float *s) {
+    x = dmin(dmax(x, f->dom[0]), f->dom[1]);
+    if (f->tipo == 2) { const double t = f->N == 1 ? x : pow(x, f->N); for (int k = 0; k < f->nsal; k++) { double v = f->c0[k] + t * (f->c1[k] - f->c0[k]); if (f->hay_ran) v = dmin(dmax(v, f->ran[2 * k]), f->ran[2 * k + 1]); s[k] = (float)v; } return; }
+    if (f->tipo == 3) {
+        int i = 0; while (i < f->k - 1 && x >= f->lim[i + 1]) i++;
+        const double a = f->lim[i], b = f->lim[i + 1], e0 = f->cod[2 * i], e1 = f->cod[2 * i + 1]; evalua1(f->sub[i], b > a ? e0 + (x - a) * (e1 - e0) / (b - a) : e0, s); return;
+    }
+    evalua_ps(f, 1, &x, NULL, s);
+}
+void evalua(const Funcion *f, int n, const double *x, const double *y, float *sal) {
+    if (f->tipo == 4) {
+        double *t = malloc((size_t)n * 16 + 16); if (!t) return;
+        for (int i = 0; i < n; i++) { t[i] = dmin(dmax(x[i], f->dom[0]), f->dom[1]); if (f->nent > 1) t[n + i] = dmin(dmax(y[i], f->dom[2]), f->dom[3]); }
+        evalua_ps(f, n, t, t + n, sal); free(t);
+    } else for (int i = 0; i < n; i++) evalua1(f, x[i], sal + (size_t)i * (size_t)f->nsal);
+}
+static Funcion *carga(Motor *M, pdf_obj *o, int nent, int nsal, int prof) {
+    fz_context *ctx = M->ctx; const int num = pdf_to_num(ctx, o);
+    for (size_t i = 0; num && i < M->funs.n; i++) if (M->funs.v[i].num == num && M->funs.v[i].f->nent == nent && M->funs.v[i].f->nsal == nsal) return M->funs.v[i].f;
+    if (prof > 8 || !pdf_is_dict(ctx, o)) FALLA("función rara");
+    Funcion *f = pide0(&M->M, sizeof *f); pdf_obj *d = pdf_dict_gets(ctx, o, "Domain"), *r = pdf_dict_gets(ctx, o, "Range"), *q;
+    f->tipo = pdf_to_int(ctx, pdf_dict_gets(ctx, o, "FunctionType")); f->nent = nent; f->nsal = nsal;
+    if (pdf_array_len(ctx, d) != 2 * nent) FALLA("función: dominio");
+    for (int i = 0; i < 2 * nent; i++) f->dom[i] = num_de(M, pdf_array_get(ctx, d, i));
+    if (r) { if (pdf_array_len(ctx, r) != 2 * nsal) FALLA("función: rango"); f->hay_ran = 1; for (int i = 0; i < 2 * nsal; i++) f->ran[i] = num_de(M, pdf_array_get(ctx, r, i)); }
+    if (f->tipo == 2 && nent == 1) {
+        f->N = num_de(M, pdf_dict_gets(ctx, o, "N")); for (int i = 0; i < nsal; i++) f->c1[i] = 1;
+        if ((q = pdf_dict_gets(ctx, o, "C0"))) { if (pdf_array_len(ctx, q) != nsal) FALLA("función: C0"); for (int i = 0; i < nsal; i++) f->c0[i] = num_de(M, pdf_array_get(ctx, q, i)); } else if (nsal != 1) FALLA("función: C0");
+        if ((q = pdf_dict_gets(ctx, o, "C1"))) { if (pdf_array_len(ctx, q) != nsal) FALLA("función: C1"); for (int i = 0; i < nsal; i++) f->c1[i] = num_de(M, pdf_array_get(ctx, q, i)); } else if (nsal != 1) FALLA("función: C1");
+    } else if (f->tipo == 3 && nent == 1) {
+        q = pdf_dict_gets(ctx, o, "Functions"); f->k = pdf_array_len(ctx, q); if (f->k < 1 || f->k > 4096) FALLA("función: tramos");
+        f->sub = pide(&M->M, (size_t)f->k * 8); f->lim = pide(&M->M, (size_t)(f->k + 1) * 8); f->cod = pide(&M->M, (size_t)f->k * 16);
+        for (int i = 0; i < f->k; i++) f->sub[i] = carga(M, pdf_array_get(ctx, q, i), 1, nsal, prof + 1);
+        q = pdf_dict_gets(ctx, o, "Bounds"); if (pdf_array_len(ctx, q) != f->k - 1) FALLA("función: límites"); f->lim[0] = f->dom[0]; f->lim[f->k] = f->dom[1]; for (int i = 1; i < f->k; i++) f->lim[i] = num_de(M, pdf_array_get(ctx, q, i - 1));
+        q = pdf_dict_gets(ctx, o, "Encode"); if (pdf_array_len(ctx, q) != 2 * f->k) FALLA("función: Encode"); for (int i = 0; i < 2 * f->k; i++) f->cod[i] = num_de(M, pdf_array_get(ctx, q, i));
+    } else if (f->tipo == 4 && f->hay_ran && pdf_is_stream(ctx, o)) carga_ps(M, f, o);
+    else FALLA("función que dibuja la reserva");
+    if (num) { size_t i = M->funs.n; (void)EMPUJA(&M->M, M->funs); M->funs.v[i].num = num; M->funs.v[i].f = f; }
+    return f;
+}
+Funcion *carga_funcion(Motor *M, pdf_obj *o, int nent, int nsal) { if (nsal < 1 || nsal > 4) FALLA("función: salidas"); return carga(M, o, nent, nsal, 0); }

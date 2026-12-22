@@ -1,0 +1,6 @@
+{
+  "id": "lema",
+  "orden": 90,
+  "nota": "motor propio en C con rutas demostradas en Lean; reserva, MuPDF",
+  "comando": "estandar"
+}

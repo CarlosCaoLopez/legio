@@ -12,3 +12,6 @@ pruebas/recortes
 pruebas/nucleo.h
 __pycache__/
 .trabajo/
+lema
+lema-asan
+lema-tsan

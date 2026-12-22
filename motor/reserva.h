@@ -1,0 +1,6 @@
+// El motor de reserva: MuPDF, con la página en una lista de dibujo y las bandas repartidas entre los hilos.
+#pragma once
+#include <mupdf/fitz.h>
+fz_context *reserva_contexto(void);                       // con cerrojos y tope de memoria
+int reserva_dibuja(fz_context *ctx, fz_page *page, fz_matrix m, int w, int h, uint8_t *rgb);   // lanza si no puede
+void reserva_suelta(void);
