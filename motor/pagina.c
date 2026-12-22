@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Abre el documento y decide quién dibuja cada página: el motor propio si la entiende entera; si no, la reserva.
 #include "motor.h"
 #include "pagina.h"

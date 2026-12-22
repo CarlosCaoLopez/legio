@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Descomprimir un flujo zlib o Deflate en paralelo, por trozos que se comprueban (lean/Flate.lean).
 #pragma once
 #include "comun.h"

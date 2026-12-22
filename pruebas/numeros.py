@@ -4,7 +4,7 @@
     python3 pruebas/numeros.py [BINARIO]
 """
 import os, subprocess, sys, tempfile
-AQUI = os.path.dirname(os.path.abspath(__file__)); BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(AQUI, '../lema'))
+AQUI = os.path.dirname(os.path.abspath(__file__)); BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(AQUI, '../legio'))
 C = '0 0 0 rg {} {} {} {} re f'
 LLANO = C.format('50', '60', '200', '150')
 def peque(n, r): return f'q 0.{"0" * (n - 1)}1 0 0 0.{"0" * (n - 1)}1 0 0 cm 0 0 0 rg 5{"0" * (n + 1)} 6{"0" * (n + 1)} 2{"0" * (n + 2)} 15{"0" * (n + 1)} re f Q'.replace('.', r)

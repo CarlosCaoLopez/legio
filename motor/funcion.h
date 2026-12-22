@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Funciones de PDF. Las de tipo 4 se compilan a trozos sin saltos: cada trozo es una lista de operaciones sobre la pila.
 #pragma once
 #include "motor.h"

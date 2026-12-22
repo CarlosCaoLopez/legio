@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Lector de contenidos: de texto a órdenes compactas, en paralelo si el contenido es grande.
 #pragma once
 #include "comun.h"

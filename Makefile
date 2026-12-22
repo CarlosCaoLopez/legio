@@ -1,9 +1,9 @@
-# make            compila ./lema     (antes: terceros/mupdf.sh .trabajo)
-# make asan       ./lema-asan, con ASan y UBSan      make tsan   ./lema-tsan
+# make            compila ./legio     (antes: terceros/mupdf.sh .trabajo)
+# make asan       ./legio-asan, con ASan y UBSan      make tsan   ./legio-tsan
 CC     ?= cc
 MUPDF  ?= .trabajo/mupdf-1.28.7-source
 O      ?= .trabajo/obj
-SAL    ?= lema
+SAL    ?= legio
 SO     := $(shell uname -s)
 CPU    ?= $(if $(filter Darwin,$(SO)),-mcpu=apple-m1,-march=native)
 AVISOS := -Wall -Wextra -Wno-clobbered -Wno-unknown-warning-option
@@ -27,9 +27,9 @@ $(O)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(BASE) $(or $(MODO),$(EXACTO)) -c $< -o $@
 asan:
-	$(MAKE) SAL=lema-asan O=.trabajo/obj-asan MU=$(MUPDF)/build/sanitize-release OPT="-O1 -g" EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer"
+	$(MAKE) SAL=legio-asan O=.trabajo/obj-asan MU=$(MUPDF)/build/sanitize-release OPT="-O1 -g" EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer"
 tsan:
-	$(MAKE) SAL=lema-tsan O=.trabajo/obj-tsan OPT="-O1 -g" EXTRA="-fsanitize=thread"
+	$(MAKE) SAL=legio-tsan O=.trabajo/obj-tsan OPT="-O1 -g" EXTRA="-fsanitize=thread"
 limpia:
-	rm -rf .trabajo/obj .trabajo/obj-asan .trabajo/obj-tsan lema lema-asan lema-tsan
+	rm -rf .trabajo/obj .trabajo/obj-asan .trabajo/obj-tsan legio legio-asan legio-tsan
 -include $(OBJ:.o=.d)

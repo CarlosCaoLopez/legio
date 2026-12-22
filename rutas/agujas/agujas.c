@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Ruta `agujas`: un relleno con cientos de miles de aristas largas y piezas mucho más finas que un píxel. En vez de ordenar los
 // cruces de cada línea se cuentan: COL columnas por píxel y LIN líneas por fila, sumando vueltas. No es un estimador.
 #include "../../motor/motor.h"

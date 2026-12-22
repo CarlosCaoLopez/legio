@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Ruta `cadena`: árbol de páginas en el que cada nodo es una página y el nodo siguiente. En vez de bajar nivel a nivel, se leen a la
 // vez todos los flujos de objetos, se comprueba cada nodo contra su hijo y la página k sale de una tabla de /Count (Cadena.directo).
 #include "../../motor/motor.h"

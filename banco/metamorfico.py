@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """El mismo dibujo escrito de otra forma tiene que salir igual; y con cada ruta apagada, también.
 
-  banco/metamorfico.py [--binario ./lema] [--semillas 20] [--desde 1] [--tope 1.0] [caso ...]
+  banco/metamorfico.py [--binario ./legio] [--semillas 20] [--desde 1] [--tope 1.0] [caso ...]
 
 Compara dos escrituras del mismo dibujo entre sí, y una de ellas con todas las rutas apagadas, y con otro lector si se da (--otro).
 """
@@ -16,7 +16,7 @@ import numpy as np
 import mini
 
 p = argparse.ArgumentParser()
-p.add_argument('--binario', default='./lema')
+p.add_argument('--binario', default='./legio')
 p.add_argument('--otro', help='un adaptador más con el que comparar (sin exigir nada: solo se enseña)')
 p.add_argument('--semillas', type=int, default=20)
 p.add_argument('--desde', type=int, default=1)
@@ -24,7 +24,7 @@ p.add_argument('--lado', default='500')
 p.add_argument('--tope', type=float, default=1.6, help='diferencia media máxima, en niveles de 0 a 255')
 p.add_argument('casos', nargs='*')
 a = p.parse_args()
-SIN = 'puntos,rondas,recortes,cadena,agujas,bucle,texturas'
+SIN = 'puntos,rondas,recortes,cadena,agujas,bucle,texturas,trozos,corrido'
 
 
 def dibuja(exe, pdf, sal, pags, sin=''):

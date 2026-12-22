@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Ruta `imagen`: 8 bits, RGB o gris, Flate sin predictor, ejes sin girar y reduciendo. Filtro de caja exacto que se suma según
 // sale de inflar, desde cualquier hilo y en cualquier orden: la imagen descomprimida no se guarda nunca.
 #include "../../motor/motor.h"

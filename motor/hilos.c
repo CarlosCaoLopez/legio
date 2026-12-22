@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Un grupo de hilos y un contador atómico: quien acaba coge el siguiente índice. Giran un rato antes de dormir.
 #include "comun.h"
 #include <pthread.h>

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // De la lista de dibujos al lienzo, por bandas de filas. Dentro de una banda manda el orden de la lista; entre bandas no
 // hay nada en común. Lo que queda debajo de algo opaco que llena la banda no se pinta (Oclusion.rapido_correcto).
 #include "motor.h"

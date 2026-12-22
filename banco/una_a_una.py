@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(dir=AQUI + '/.trabajo') as t:
     def dibuja(pdf, n, sin):
         f = f'{t}/x_p{n}.ppm'
         if os.path.exists(f): os.remove(f)
-        try: r = subprocess.run([AQUI + '/lema', f'out/singularidad_{pdf}.pdf', '1000', t + '/x', str(n)], capture_output=True, text=True, timeout=a.tope, env={**os.environ, 'MOTOR_SIN': sin, 'MOTOR_CRONICA': '1'})
+        try: r = subprocess.run([AQUI + '/legio', f'out/singularidad_{pdf}.pdf', '1000', t + '/x', str(n)], capture_output=True, text=True, timeout=a.tope, env={**os.environ, 'MOTOR_SIN': sin, 'MOTOR_CRONICA': '1'})
         except subprocess.TimeoutExpired: return None, None, None, f'no acaba en {a.tope} s'
         if not os.path.exists(f): return None, None, None, 'sin dibujo'
         s = sum(json.loads(l).get('s', 0) for l in r.stdout.splitlines() if l.startswith('{'))

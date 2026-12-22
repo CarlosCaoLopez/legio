@@ -7,7 +7,7 @@ Contenidos de varios MB que ponen en los cortes lo que un lector a medias confun
 2, 3 y 16 hilos, y por el camino normal (MOTOR_SIN=corrido) con uno: tienen que salir los mismos bytes. Se dice además si la ruta aguanta o se retira.
 """
 import hashlib, os, random, subprocess, sys, tempfile, zlib
-BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../lema'))
+BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../legio'))
 
 
 def flujo(d, x): z = zlib.compress(x); return f'<<{d}/Filter/FlateDecode/Length {len(z)}>>stream\n'.encode() + z + b'\nendstream'

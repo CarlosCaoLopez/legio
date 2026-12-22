@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Dibuja un montón de PDFs ajenos con el motor y con su reserva (MuPDF), y enseña los que no se parecen.
 
-    python3 -I banco/corpus.py CARPETA [--binario ./lema] [--paginas 2] [--lado 600] [--hilos 6] [--tope 3] [--lista fichero]
+    python3 -I banco/corpus.py CARPETA [--binario ./legio] [--paginas 2] [--lado 600] [--hilos 6] [--tope 3] [--lista fichero]
 """
 import argparse, concurrent.futures as cf, glob, os, subprocess, tempfile
 import numpy as np
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-p = argparse.ArgumentParser(); p.add_argument('carpeta'); p.add_argument('--binario', default=RAIZ + '/lema'); p.add_argument('--paginas', type=int, default=2)
+p = argparse.ArgumentParser(); p.add_argument('carpeta'); p.add_argument('--binario', default=RAIZ + '/legio'); p.add_argument('--paginas', type=int, default=2)
 p.add_argument('--lado', type=int, default=600); p.add_argument('--hilos', type=int, default=6); p.add_argument('--tope', type=float, default=3); p.add_argument('--lista'); a = p.parse_args()
 
 

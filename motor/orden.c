@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Cada hilo empieza detrás de algo que parece un operador y acaba al llegar al principio del siguiente. Si el que viene
 // de antes no acaba justo ahí, la suposición era falsa y ese tramo se vuelve a leer desde el sitio bueno: es la misma
 // comprobación que en Deflate (Flate.trozos_ok vale para cualquier lector que avance por estados).

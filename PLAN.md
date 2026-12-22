@@ -208,7 +208,7 @@ Antes que el motor, porque es lo que permite que Claude Code optimice solo sin e
 
 **Puerta:** en un clon limpio, `./genera.sh && ./prueba.sh` pasa sin tocar nada.
 
-> **Estado:** pasada en local. La integración continua está escrita (`.github/workflows/prueba.yml`) y no se ha ejecutado: haría falta publicar.
+> **Estado:** pasada en local. La integración continua está escrita (`.github/workflows/test.yml`) y no se ha ejecutado: haría falta publicar.
 
 ### Fase 4. Los cimientos
 
@@ -268,7 +268,7 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 - [x] El párrafo cuenta lo que un revisor preguntaría: qué va antes del reloj, qué rutas hay y cuándo se apagan, qué es aproximado, si se usa Metal, de dónde sale cada idea ajena.
 - [ ] Firma con tu identidad. Abrir el PR lo decides tú.
 
-> **Estado:** el texto del PR, en `propuesta/README.md`; la ficha, en `adaptador/lema.json`. Publicar lo decide quien firma.
+> **Estado:** el texto del PR, en `propuesta/README.md`; la ficha, en `adaptador/legio.json`. Publicar lo decide quien firma.
 
 ## 8. Las rutas, una a una
 

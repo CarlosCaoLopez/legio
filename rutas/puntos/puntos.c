@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Ruta `puntos`: rachas de trazos de longitud cero con remate redondo, del mismo grosor y color opaco. Cada punto enciende
 // muestras en una máscara de 64 por píxel. Un solo color: el orden entre hilos da igual (Orden.mismo_color).
 #include "../../motor/motor.h"

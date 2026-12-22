@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Lo que ve el adaptador: abrir un documento y dibujar páginas.
 #pragma once
 #include <stdint.h>

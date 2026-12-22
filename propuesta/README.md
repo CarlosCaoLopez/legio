@@ -1,14 +1,14 @@
-# Añade Lema v0.1.0, motor en C con MuPDF de reserva (AGPL-3.0)
+# Añade Legio v0.1.0, motor en C con MuPDF de reserva (AGPL-3.0)
 
-Texto del PR. Los cambios: la ficha `medir/contrincantes/lema.json`, la receta en `compilar()`, el párrafo en `TEXTO_LECTORES` y la misma línea en el `README.md`.
+Texto del PR. Los cambios: la ficha `medir/contrincantes/legio.json`, la receta en `compilar()`, el párrafo en `TEXTO_LECTORES` y la misma línea en el `README.md`.
 
-Añade [Lema](https://github.com/CarlosCaoLopez/lema) (AGPL-3.0, etiqueta `v0.1.0`), un motor de PDF en C con MuPDF 1.28.7 de reserva. De MuPDF usa también la lectura del
+Añade [Legio](https://github.com/CarlosCaoLopez/legio) (AGPL-3.0, etiqueta `v0.1.0`), un motor de PDF en C con MuPDF 1.28.7 de reserva. De MuPDF usa también la lectura del
 fichero, los objetos y las fuentes. El intérprete, el descompresor en paralelo, el pintado y las rutas rápidas son propios.
 
 ### Cómo se compila
 
-`compilar()` clona la etiqueta en `lectores/lema`, ejecuta `terceros/mupdf.sh` (baja MuPDF de mupdf.com, comprueba su SHA-256, le aplica cinco parches y lo compila) y `make`.
-Solo hacen falta un compilador de C, `make`, `patch` y `curl`. Con ASan: `ASAN=1 terceros/mupdf.sh .trabajo && make asan`, que deja `lema-asan`.
+`compilar()` clona la etiqueta en `lectores/legio`, ejecuta `terceros/mupdf.sh` (baja MuPDF de mupdf.com, comprueba su SHA-256, le aplica cinco parches y lo compila) y `make`.
+Solo hacen falta un compilador de C, `make`, `patch` y `curl`. Con ASan: `ASAN=1 terceros/mupdf.sh .trabajo && make asan`, que deja `legio-asan`.
 
 ### Lo que prefiero contar antes de que lo encuentres
 
@@ -28,13 +28,13 @@ En un Ryzen 7 4800HS con Linux, con la arena en `eb1f389` y la semilla 946261166
 - **Interactividad,** 0,946.
 - 33.651 mutaciones propias con ASan y UBSan, sin caídas ni cuelgues, con el binario anterior a los dos últimos retoques.
 
-**No se ha medido en un Mac.**
+**No tengo un Mac: no se ha medido en ninguno.** La integración continua del repositorio lo compila y lo prueba en `macos-14`; mira ahí cómo va.
 
 El motor se ha escrito con ayuda de Claude (Claude Code).
 
 ---
 
-- [ ] Este código es mío, o tengo permiso para aportarlo, y entra bajo la licencia MIT del repo. (Lo añadido aquí; el motor sigue en su repositorio con AGPL-3.0.)
+- [x] Este código es mío, o tengo permiso para aportarlo, y entra bajo la licencia MIT del repo. (Lo añadido aquí; el motor sigue en su repositorio con AGPL-3.0.)
 - [x] Si usa código o librerías de otros, digo cuáles y con qué licencia. (MuPDF 1.28.7, AGPL-3.0, con las bibliotecas que trae; `NOTICE` lo detalla.)
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

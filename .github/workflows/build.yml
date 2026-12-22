@@ -1,0 +1,19 @@
+name: build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  compila:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: terceros/mupdf.sh .trabajo
+      - run: make ${{ runner.os == 'Linux' && 'EXTRA=-Werror' || '' }}   # clang avisa de bucles que no vectoriza: ahí no es un error
+      - run: |
+          printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R>>endobj\n4 0 obj<</Length 24>>stream\n1 0 0 rg 0 0 100 100 re f\nendstream endobj\ntrailer<</Root 1 0 R>>\n' > rojo.pdf
+          ./legio rojo.pdf 100 rojo 1 && test -s rojo_p1.ppm

@@ -5,14 +5,14 @@
 #   banco/arena.sh medir|conformidad|estabilidad|asan|interactividad [opciones de la arena]
 #   LECTOR=mupdf banco/arena.sh medir         mide otro lector ya compilado en la copia
 set -euo pipefail
-aqui=$(cd "$(dirname "$0")/.." && pwd); copia=${ARENA:-$aqui/.trabajo/arena}; L=${LECTOR:-lema}
+aqui=$(cd "$(dirname "$0")/.." && pwd); copia=${ARENA:-$aqui/.trabajo/arena}; L=${LECTOR:-legio}
 que=${1:?uso: arena.sh copia|pdfs|medir|conformidad|estabilidad|asan|interactividad}; shift
 case $que in copia) if [ -d "$copia/.git" ]; then git -C "$copia" pull --ff-only; else o=$aqui/../pdf-arena; [ -d "$o/.git" ] || o=https://github.com/devruso-php-caca/pdf-arena.git; git clone "$o" "$copia"; fi; exit;; esac
 mkdir -p "$copia/lectores/bin" "$copia/lectores/bin-asan"
-if [ "$L" = lema ]; then
-  cp "$aqui/adaptador/lema.json" "$copia/medir/contrincantes/lema.json"
-  [ ! -f "$aqui/lema" ] || cp "$aqui/lema" "$copia/lectores/bin/lema"
-  [ ! -f "$aqui/lema-asan" ] || cp "$aqui/lema-asan" "$copia/lectores/bin-asan/lema"
+if [ "$L" = legio ]; then
+  cp "$aqui/adaptador/legio.json" "$copia/medir/contrincantes/legio.json"
+  [ ! -f "$aqui/legio" ] || cp "$aqui/legio" "$copia/lectores/bin/legio"
+  [ ! -f "$aqui/legio-asan" ] || cp "$aqui/legio-asan" "$copia/lectores/bin-asan/legio"
 fi
 cd "$copia"
 case $que in

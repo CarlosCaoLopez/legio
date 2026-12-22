@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Ruta `reticula`: mallas de triángulos en retícula (tipo 5) con coordenadas y colores de bytes enteros. Cada hilo pinta sus filas;
 // en cada muestra se queda el triángulo de número más alto, que es el que el PDF pinta el último (Orden.pinta_eq).
 #include "../../motor/motor.h"

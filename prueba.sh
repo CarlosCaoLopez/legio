@@ -21,20 +21,20 @@ dice "Inflar por trozos contra zlib, con flujos estropeados"
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/inflar_prueba.c motor/inflar.c motor/hilos.c -o "$t/inflar" -lz -lm; "$t/inflar" -m "${MUTACIONES_Z:-10000}" 7
 dice "PDFs que rompen cada condición"
 python3 pruebas/rotos.py --guarda | tee "$t/r" | tail -1   # sale con error si hay alguno mal: pipefail
-python3 pruebas/rotos.py --memoria --binario ./lema-asan > "$t/r" || { cat "$t/r"; exit 1; }; tail -1 "$t/r"
+python3 pruebas/rotos.py --memoria --binario ./legio-asan > "$t/r" || { cat "$t/r"; exit 1; }; tail -1 "$t/r"
 dice "Ficheros de más de 2 y de 4 GiB"
-python3 pruebas/enorme.py ./lema
-python3 pruebas/numeros.py ./lema
+python3 pruebas/enorme.py ./legio
+python3 pruebas/numeros.py ./legio
 dice "Lo que se comparte entre páginas"
-python3 pruebas/paginas.py ./lema | tail -1; python3 pruebas/paginas.py ./lema-asan | tail -1
+python3 pruebas/paginas.py ./legio | tail -1; python3 pruebas/paginas.py ./legio-asan | tail -1
 dice "Leer el contenido según se infla"
-python3 pruebas/corrido.py ./lema | tail -1; python3 pruebas/corrido.py ./lema-asan | tail -1
-MOTOR_CORRIDO=1 python3 pruebas/rotos.py | tail -1; MOTOR_CORRIDO=1 python3 pruebas/rotos.py --memoria --binario ./lema-asan | tail -1
+python3 pruebas/corrido.py ./legio | tail -1; python3 pruebas/corrido.py ./legio-asan | tail -1
+MOTOR_CORRIDO=1 python3 pruebas/rotos.py | tail -1; MOTOR_CORRIDO=1 python3 pruebas/rotos.py --memoria --binario ./legio-asan | tail -1
 dice "La arena: conformidad"
 [ -d "${ARENA:-.trabajo/arena}" ] || banco/arena.sh copia > /dev/null 2>&1
 (cd "${ARENA:-.trabajo/arena}" && python3 conforme.py todos > /dev/null && python3 hostil.py todos > /dev/null)
 banco/arena.sh conformidad > "$t/c"
-awk '$1 == "lema" { n++; if ($3 == "bien") b++; else print } END { print b " de " n; exit !(n >= 56 && b == n) }' "$t/c"
+awk '$1 == "legio" { n++; if ($3 == "bien") b++; else print } END { print b " de " n; exit !(n >= 56 && b == n) }' "$t/c"
 dice "El mismo dibujo escrito de otra forma, y sin rutas"
 n=2; [ "${1:-}" != todo ] || n=20
 python3 banco/metamorfico.py --semillas "$n" | tail -1 | tee "$t/m"; grep -q " 0 fallos" "$t/m"

@@ -9,7 +9,7 @@
 - Una página con imágenes que va a la reserva: el mismo dibujo en todas las pasadas y con un hilo.
 """
 import hashlib, os, random, subprocess, sys, tempfile, zlib
-AQUI = os.path.dirname(os.path.abspath(__file__)); BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(AQUI, '../lema'))
+AQUI = os.path.dirname(os.path.abspath(__file__)); BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(AQUI, '../legio'))
 
 
 def flujo(d, x): z = zlib.compress(x); return f'<<{d}/Filter/FlateDecode/Length {len(z)}>>stream\n'.encode() + z + b'\nendstream'

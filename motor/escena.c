@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // De órdenes a una lista de dibujos. Lo que no conoce no lo adivina: falla() y dibuja la reserva.
 #include "motor.h"
 

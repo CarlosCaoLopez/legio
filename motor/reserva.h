@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // El motor de reserva: MuPDF, con la página en una lista de dibujo y las bandas repartidas entre los hilos.
 #pragma once
 #include <mupdf/fitz.h>

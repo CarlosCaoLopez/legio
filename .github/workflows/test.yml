@@ -1,5 +1,5 @@
 # Lean y las pruebas en Linux; compilar y comparar dibujos en un Mac M1. Los tiempos de aquí no valen: son máquinas virtuales.
-name: prueba
+name: test
 on: [push, pull_request]
 permissions:
   contents: read
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y zlib1g-dev python3-numpy python3-pil
       - run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
@@ -19,6 +19,6 @@ jobs:
     runs-on: macos-14
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 -m venv .venv && .venv/bin/pip install numpy pillow && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: ./prueba.sh

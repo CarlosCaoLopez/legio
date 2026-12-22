@@ -1,8 +1,8 @@
 {
-  "id": "lema",
+  "id": "legio",
   "orden": 99,
   "nota": "motor propio en C, con MuPDF de reserva",
   "autor": "CarlosCaoLopez",
-  "repo": "https://github.com/CarlosCaoLopez/lema",
+  "repo": "https://github.com/CarlosCaoLopez/legio",
   "comando": "estandar"
 }

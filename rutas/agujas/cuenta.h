@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // La cuenta de agujas.c para LIN líneas por fila y COL columnas por píxel.
 #define ALTO (NL / LIN)                                     // filas a la vez
 static void NOMBRE(suma)(int16_t *df, const Entera *e, size_t n, float l, float W, int d) {

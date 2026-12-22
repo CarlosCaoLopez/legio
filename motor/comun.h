@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Lo que comparten todos los módulos: tipos, memoria por página, reparto de trabajo y tiempo.
 #pragma once
 #include <stdatomic.h>

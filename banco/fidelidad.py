@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compara los dibujos con las respuestas calculadas de la arena y pasa sus testigos.
 
-  banco/fidelidad.py [--binario ./lema] [--arena .trabajo/arena] [--sal .trabajo/sal] [caso ...]
+  banco/fidelidad.py [--binario ./legio] [--arena .trabajo/arena] [--sal .trabajo/sal] [caso ...]
 
 Antes: banco/arena.sh pdfs y `python3 medir/referencia.py` en la copia. Nota de cada sesión: 1 - dif/16.
 """
@@ -13,7 +13,7 @@ import sys
 import time
 
 p = argparse.ArgumentParser()
-p.add_argument('--binario', default='./lema')
+p.add_argument('--binario', default='./legio')
 p.add_argument('--arena', default='.trabajo/arena')
 p.add_argument('--sal', default='.trabajo/sal')
 p.add_argument('--no-dibujes', action='store_true')

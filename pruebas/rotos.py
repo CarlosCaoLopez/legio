@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PDFs propios que cumplen la condición de cada ruta (control) y que la rompen de una en una.
 
-    python3 pruebas/rotos.py [--binario ./lema] [--guarda] [ruta ...]
+    python3 pruebas/rotos.py [--binario ./legio] [--guarda] [ruta ...]
 
 De cada uno se mira: si la ruta salta cuando debe y no salta cuando no; que el dibujo es el mismo sin la ruta; y que
 se parece a MuPDF (MOTOR_RESERVA=1) o, en las funciones, donde MuPDF solo muestrea una rejilla, a una cuenta aparte en Python.
@@ -10,7 +10,7 @@ import argparse, math, os, random, re, struct, subprocess, sys, tempfile, zlib
 import numpy as np
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-ap = argparse.ArgumentParser(); ap.add_argument('--binario', default=os.path.join(AQUI, '../lema'))
+ap = argparse.ArgumentParser(); ap.add_argument('--binario', default=os.path.join(AQUI, '../legio'))
 ap.add_argument('--memoria', action='store_true', help='solo busca avisos de ASan y UBSan: con y sin la ruta, sin comparar'); ap.add_argument('--guarda', action='store_true', help='deja los PDFs en pruebas/rotos'); ap.add_argument('rutas', nargs='*')
 A = ap.parse_args(); LADO = 400
 

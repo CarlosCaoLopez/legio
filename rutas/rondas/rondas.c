@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Ruta `rondas`: rachas de (x, y) -> (y, x + y² + k) y (y, x + c·y + k) módulo p, compiladas a t' = t² + b·u + d.
 // Teoremas: Rondas.normal_ok, mas_ok, cabe_en_float32. Aquí se comprueban sus hipótesis; si falta una, NULL y evalúa el camino general.
 #include "../../motor/funcion.h"

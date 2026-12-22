@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Ruta `recortes`: muchos recortes circulares seguidos, con la página pintada de un color opaco entre uno y otro. El color de una
 // muestra es el último pintado antes del primer recorte que la deja fuera (Orden.recorta_ok); y si el centro de la tesela
 // más su media diagonal cabe en un círculo, cabe entera (Disco.tesela_ok): con grupos de 16 y de 256 se evalúan solo los que cruzan el píxel.

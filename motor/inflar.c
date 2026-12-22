@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Inflar por trozos. Cada hilo busca un comienzo de bloque creíble, infla dejando marcas donde haría falta la ventana de
 // antes (Flate.marcadores_ok) y dice en qué bit acaba. Solo se usan los trozos que cosen: el siguiente es el que empieza
 // justo en el bit donde acabó este (Flate.trozos_ok). Un comienzo falso no cose con nadie y se descarta; quien venía por

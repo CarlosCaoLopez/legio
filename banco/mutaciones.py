@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mutaciones de PDFs pequeños: el motor tiene que acabar con un dibujo o con un error limpio, nunca con una caída.
 
-  banco/mutaciones.py [--binario ./lema-asan] [-n 1000] [--semilla 1]
+  banco/mutaciones.py [--binario ./legio-asan] [-n 1000] [--semilla 1]
 
 Parte de las versiones pequeñas de los casos, de los conformes y de pruebas/rotos. Muta el fichero y, la mitad de las veces, lo de
 dentro de un flujo Flate, que se vuelve a comprimir: si no, casi todas mueren en la suma de comprobación.
@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 import mini
 
 p = argparse.ArgumentParser()
-p.add_argument('--binario', default='./lema-asan')
+p.add_argument('--binario', default='./legio-asan')
 p.add_argument('-n', type=int, default=1000)
 p.add_argument('--semilla', type=int, default=1)
 p.add_argument('--hilos', type=int, default=6)

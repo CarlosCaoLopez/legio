@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // El motor propio: interpreta un contenido, saca una lista de dibujos y la pinta por bandas. Solo acepta lo que sabe
 // dibujar bien; ante cualquier otra cosa llama a falla() y la página la dibuja el motor de reserva (reserva.c).
 #pragma once

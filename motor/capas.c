@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Pinturas que no son un color liso: se dibujan antes, en una capa del tamaño de lo que van a cubrir.
 #include "motor.h"
 #include "funcion.h"

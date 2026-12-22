@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 CarlosCaoLopez
+// SPDX-License-Identifier: AGPL-3.0-only
 // Adaptador de pdf-arena: ADAPTADOR FICHERO.pdf LADO_PX PREFIJO PAGINA [PAGINA...]   (protocolo en medir/adaptadores/comun.h)
 // Antes del reloj solo se crean los hilos y los contextos; el PDF se abre ya con el reloj en marcha.
 #include <stdio.h>
@@ -25,7 +27,7 @@ static void colgada(void) { error(en_curso ? "pagina" : "abrir", en_curso, "se a
 int main(int argc, char **argv) {
     if (argc < 5) { fprintf(stderr, "uso: %s FICHERO LADO_PX PREFIJO PAGINA [PAGINA...]\n", argv[0]); return 2; }
     char err[512] = ""; int n = 0, fallos = 0; const int lado = atoi(argv[2]);
-    puts("{\"paso\":\"motor\",\"nombre\":\"Lema\",\"version\":\"" VERSION "\"}"); fflush(stdout);
+    puts("{\"paso\":\"motor\",\"nombre\":\"Legio\",\"version\":\"" VERSION "\"}"); fflush(stdout);
     reserva_colgada = colgada; motor_prepara();
     double t = ahora();
     Documento *d = documento_abre(argv[1], &n, err, sizeof err);
