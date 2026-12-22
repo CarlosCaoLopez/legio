@@ -45,7 +45,8 @@ static void discos(Motor *M, Lista *L, Geo *g) {
     *g = (Geo){.tipo = G_NOCERO, .factor = 1, .n = ns, .v = s, .x0 = x0, .y0 = y0, .x1 = x1, .y1 = y1}; prepara_filas(M, g);
 }
 void ruta_puntos(Motor *M, Lista *L, Geo *g) {
-    if (g->r > RMAX) { discos(M, L, g); return; }
+    if (g->r > RMAX) { cronica("puntos: grandes, %zu rachas como discos", g->n); discos(M, L, g); return; }
+    cronica("puntos: %zu rachas", g->n);
     Obra o = {.w = L->w, .h = L->h, .m = g->m, .g = g}; const double r = g->r; const int q = r <= 1 ? 32 : 16, m = 2 * (int)ceil(r + 1e-9) + 1 + 1;   // sello par: cabe el disco esté donde esté
     // Se pinta la misma tabla para todas las rachas del mismo radio.
     static int tq, tm; static double tr = -1; static uint64_t *tt;

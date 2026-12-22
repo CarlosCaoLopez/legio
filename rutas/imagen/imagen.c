@@ -57,6 +57,7 @@ void capa_imagen(Motor *M, const Pintura *p, Capa *c) {
     if (!flujo_crudo(M, o, &z, &nz)) FALLA("imagen con otro filtro");
     O.w = (int)w; O.h = (int)h; O.fila = (uint64_t)w * (uint64_t)O.nc; O.cw = c->w; O.ch = c->h;
     O.px = pesos(M, O.w, m.e, m.a / (double)w, c->x0); O.py = pesos(M, O.h, m.f + m.d, -m.d / (double)h, c->y0);   // la fila 0 está arriba: y = 1
+    cronica("imagen: %d x %d sin guardar", O.w, O.h);
     const int nh = hilos_cuantos(); const size_t na = (size_t)O.cw * (size_t)O.ch * (size_t)O.nc * 4 + 64; O.ac = pide(&M->M, (size_t)nh * 8); O.tmp = pide(&M->M, (size_t)nh * 8);
     for (int i = 0; i < nh; i++) { O.ac[i] = pide0(&M->M, na); O.tmp[i] = pide0(&M->M, (size_t)(O.cw + 4) * (size_t)O.nc * 4); }
     const int64_t n = inflar_a(z, nz, trozo, &O, O.fila * (uint64_t)h + 4096);

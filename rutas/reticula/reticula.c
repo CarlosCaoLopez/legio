@@ -57,5 +57,6 @@ void capa_malla(Motor *M, const Pintura *p, Capa *c, int tipo) {
     O.bc = bc / 8; O.bk = bk / 8; O.col = col; O.bv = 2 * O.bc + 3 * O.bk;
     size_t n; O.d = bytes_flujo(M, o, &n); O.filas = (int64_t)(n / ((size_t)col * (size_t)O.bv)); if (O.filas < 2 || (double)O.filas * col > 6e8) FALLA("malla sin filas");
     const size_t nb = (size_t)O.w * (size_t)O.h * 8; uint64_t *b = pide0(&M->M, nb); if (nb <= 1u << 20) memset(b, 0, nb); O.b = (_Atomic uint64_t *)b;
+    cronica("reticula: %d x %d vértices", (int)O.filas, col);
     O.tandas = (int)((O.filas - 1 + PASO - 1) / PASO); reparte(O.tandas, tanda, &O); Sal s = {b, c}; reparte(c->h, junta, &s);
 }

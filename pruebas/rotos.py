@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""PDFs propios que cumplen la condición de cada ruta (control) y que la rompen de una en una.
+
+    python3 pruebas/rotos.py [--binario ./lema] [--guarda] [ruta ...]
+
+De cada uno se mira: si la ruta salta cuando debe y no salta cuando no; que el dibujo es el mismo sin la ruta; y que
+se parece a MuPDF (MOTOR_RESERVA=1) o, en las funciones, donde MuPDF solo muestrea una rejilla, a una cuenta aparte en Python.
+"""
+import argparse, math, os, random, re, struct, subprocess, sys, tempfile, zlib
+import numpy as np
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+ap = argparse.ArgumentParser(); ap.add_argument('--binario', default=os.path.join(AQUI, '../lema'))
+ap.add_argument('--guarda', action='store_true', help='deja los PDFs en pruebas/rotos'); ap.add_argument('rutas', nargs='*')
+A = ap.parse_args(); LADO = 400
+
+
+def pdf(contenido, recursos='', objetos=(), extra=''):
+    """objetos: (número >= 10, bytes) ya formados."""
+    if isinstance(contenido, str): contenido = contenido.encode()
+    o = {1: b'<</Type/Catalog/Pages 2 0 R>>', 2: b'<</Type/Pages/Kids[3 0 R]/Count 1>>',
+         3: f'<</Type/Page/Parent 2 0 R/MediaBox[0 0 {LADO} {LADO}]/Resources<<{recursos}>>/Contents 4 0 R{extra}>>'.encode(), 4: flujo('', contenido)}
+    o.update(dict(objetos)); s = bytearray(b'%PDF-1.7\n'); pos = {}
+    for n in sorted(o): pos[n] = len(s); s += b'%d 0 obj\n' % n + o[n] + b'\nendobj\n'
+    x = len(s); m = max(o) + 1; s += b'xref\n0 %d\n0000000000 65535 f \n' % m
+    for n in range(1, m): s += b'%010d 00000 n \n' % pos[n] if n in pos else b'0000000000 00000 f \n'
+    return bytes(s + b'trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n' % (m, x))
+
+
+def flujo(dic, datos, comprime=True, crudo=None):
+    z = crudo if crudo is not None else zlib.compress(datos) if comprime else datos
+    return f'<<{dic}/Length {len(z)}{"/Filter/FlateDecode" if comprime or crudo is not None else ""}>>stream\n'.encode() + z + b'\nendstream'
+
+
+R = random.Random(9); CASOS = []      # (ruta, nombre, pdf, salta, opciones)
+def caso(ruta, nombre, datos, salta, **k): CASOS.append((ruta, nombre, datos, salta, k))
+
+
+# ---- puntos
+P = [(R.uniform(20, 380), R.uniform(20, 380)) for _ in range(4000)]
+def puntos(ps): return ''.join(f'{x:.2f} {y:.2f} m {x:.2f} {y:.2f} l S\n' for x, y in ps)
+base = '1 J 3 w 0.8 0.2 0.1 RG\n'; GS = '/ExtGState<</T<</CA 0.4>>/M<</BM/Multiply>>>>'
+caso('puntos', 'control', pdf(base + puntos(P)), 1)
+caso('puntos', 'uno-translucido', pdf(base + puntos(P[:2000]) + '/T gs 40 w 0 0 1 RG ' + puntos([(200, 200)]) + base + puntos(P[2000:2100]), GS), None)
+caso('puntos', 'todos-translucidos', pdf(base + '/T gs ' + puntos(P[:600]), GS), 0)
+caso('puntos', 'multiplica', pdf('0.5 0.9 0.5 rg 0 0 400 400 re f ' + base + '/M gs ' + puntos(P[:600]), GS), 0)
+caso('puntos', 'otro-grosor', pdf(base + puntos(P[:1000]) + '9 w ' + puntos(P[1000:1100]) + '3 w 0 0.4 0 RG ' + puntos(P[1100:2000])), 1)
+caso('puntos', 'orden-de-colores', pdf(''.join(f'{R.random():.2f} {R.random():.2f} {R.random():.2f} RG 1 J 30 w ' + puntos([p]) for p in P[:300])), None)
+caso('puntos', 'remate-cuadrado', pdf('2 J 8 w ' + puntos(P[:500])), 0)
+caso('puntos', 'sin-remate', pdf('0 J 8 w ' + puntos(P[:500])), 0)
+caso('puntos', 'escala-desigual', pdf(base + '2 0 0 0.5 0 0 cm 6 w ' + puntos([(x / 2, y * 2) for x, y in P[:700]])), 0)
+caso('puntos', 'q-en-medio', pdf(base + puntos(P[:500]) + 'q 0 0 1 RG 7 w ' + puntos(P[500:700]) + 'Q ' + puntos(P[700:1500])), 1)
+caso('puntos', 'grandes', pdf('1 J 60 w 0.1 0.5 0.3 RG ' + puntos(P[:40])), 1)
+caso('puntos', 'no-son-puntos', pdf('1 J 3 w ' + ''.join(f'{x:.2f} {y:.2f} m {x + 5:.2f} {y:.2f} l S\n' for x, y in P[:800])), 0)
+caso('puntos', 'recortados', pdf('q 100 100 200 150 re W n ' + base + puntos(P) + 'Q'), 1)
+
+
+# ---- recortes
+def circulo(x, y, r):
+    k = r * 4 / 3 * math.tan(math.pi / 16); s = f'{x + r:.4f} {y:.4f} m '      # 8 arcos: con 4 se separa 0,05 px y no cuenta como círculo
+    for i in range(8):
+        a, b = i * math.pi / 4, (i + 1) * math.pi / 4; s += f'{x + r * math.cos(a) - k * math.sin(a):.4f} {y + r * math.sin(a) + k * math.cos(a):.4f} {x + r * math.cos(b) + k * math.sin(b):.4f} {y + r * math.sin(b) - k * math.cos(b):.4f} {x + r * math.cos(b):.4f} {y + r * math.sin(b):.4f} c '
+    return s + 'h '
+def estrella(x, y, r): return ' '.join(f'{x + (r if i % 2 else r * .75) * math.cos(i * math.pi / 12):.3f} {y + (r if i % 2 else r * .75) * math.sin(i * math.pi / 12):.3f} {"l" if i else "m"}' for i in range(24)) + ' h '
+def cebolla(n=150, raro=None, que=''):
+    s = ''
+    for i in range(n):
+        f = '0 0 400 400 re f\n'; w = 'W n '; c = circulo(200 + 9 * math.sin(i), 200 + 9 * math.cos(i), 195 - i * 1.15); pre = f'{(i * 37 % 100) / 100} {(i * 61 % 100) / 100} {(i * 17 % 100) / 100} rg '
+        if i == raro:
+            if que == 'concavo': c = estrella(200, 200, 195 - i * 1.15)
+            if que == 'no-cubre': f = '0 0 200 400 re f\n'
+            if que == 'q': s += 'q '
+            if que == 'par-impar': c, w = c + circulo(200, 200, 60), 'W* n '
+            if que == 'translucido': s += '/T gs '
+            if que == 'elipse': c = circulo(0, 0, 100); s += f'q 1.6 0 0 1.1 200 200 cm {c} Q '
+        s += c + w + pre + f
+        if i == raro and que == 'translucido': s += '/O gs '
+        if raro is not None and que == 'q' and i == raro + 20: s += 'Q '
+    return pdf(s, '/ExtGState<</T<</ca 0.4>>/O<</ca 1>>>>')
+def cuenta_cebolla(n, raro=None, que='', m=12):   # muestra a muestra y paso a paso, sin atajos
+    g = (np.arange(LADO * m) + .5) / m; x, y = np.meshgrid(g, g[::-1]); vivo = np.ones(x.shape, bool); c = np.ones(x.shape + (3,), np.float32); guardado = None
+    for i in range(n):
+        if i == raro and que == 'q': guardado = vivo.copy()
+        r = 195 - i * 1.15; cx, cy = 200 + 9 * math.sin(i), 200 + 9 * math.cos(i); d = (x - cx) ** 2 + (y - cy) ** 2 < r * r
+        if i == raro and que == 'concavo':
+            t = np.arctan2(y - 200, x - 200) % (2 * math.pi) / (math.pi / 12); j = np.floor(t); a, b = j * math.pi / 12, (j + 1) * math.pi / 12; ra, rb = np.where(j % 2, r, r * .75), np.where(j % 2, r * .75, r)
+            ax, ay, bx, by = ra * np.cos(a), ra * np.sin(a), rb * np.cos(b), rb * np.sin(b); d = (bx - ax) * (y - 200 - ay) - (by - ay) * (x - 200 - ax) > 0
+        if i == raro and que == 'par-impar': d ^= (x - 200) ** 2 + (y - 200) ** 2 < 3600
+        vivo &= d; pinta = vivo & (x < 200) if i == raro and que == 'no-cubre' else vivo; col = np.array([(i * 37 % 100) / 100, (i * 61 % 100) / 100, (i * 17 % 100) / 100], np.float32)
+        c[pinta] = col if not (i == raro and que == 'translucido') else col * .4 + c[pinta] * .6
+        if raro is not None and que == 'q' and i == raro + 20: vivo = guardado
+    return c.reshape(LADO, m, LADO, m, 3).mean((1, 3)) * 255
+caso('recortes', 'control', cebolla(), 1, verdad=lambda: cuenta_cebolla(150))
+for q in ('concavo', 'no-cubre', 'q', 'par-impar', 'translucido'): caso('recortes', q, cebolla(raro=70, que=q), None, verdad=lambda q=q: cuenta_cebolla(150, 70, q))
+caso('recortes', 'pocos', cebolla(40), 0, verdad=lambda: cuenta_cebolla(40))
+
+
+# ---- imagen
+def imagen(w, h, nc=3):
+    y, x = np.mgrid[0:h, 0:w]; r = np.random.default_rng(4)
+    a = np.stack([(x * 255 / w), (y * 255 / h), 127 + 120 * np.sin(x / 40) * np.cos(y / 30)], 2)[:, :, :nc]
+    return np.clip(a + r.integers(-9, 9, a.shape), 0, 255).astype(np.uint8)
+def con_imagen(dic, z, cm='360 0 0 360 20 20 cm', objs=()): return pdf(f'q {cm} /I Do Q', '/XObject<</I 10 0 R>>', [(10, flujo('/Type/XObject/Subtype/Image' + dic, b'', crudo=z)), *objs])
+im = imagen(1300, 1300); cru = im.tobytes(); D8 = '/Width 1300/Height 1300/BitsPerComponent 8/ColorSpace/DeviceRGB'
+def z(d, nivel=6, estr=zlib.Z_DEFAULT_STRATEGY): c = zlib.compressobj(nivel, zlib.DEFLATED, 15, 9, estr); return c.compress(d) + c.flush()
+def caja(im, lado=360, x0=20):            # filtro de caja exacto
+    n = im.shape[0]; b = np.arange(n + 1) * lado / n; i = np.arange(lado)[:, None]
+    p = np.clip(np.minimum(b[1:], i + 1) - np.maximum(b[:-1], i), 0, None); r = np.full((LADO, LADO, 3), 255.); r[x0:x0 + lado, x0:x0 + lado] = np.tensordot(p, np.tensordot(p, im.astype(float), (1, 1)), (1, 1)); return r
+caso('imagen', 'control', con_imagen(D8, z(cru)), 1, verdad=lambda: caja(im))
+caso('imagen', 'gris', con_imagen('/Width 1300/Height 1300/BitsPerComponent 8/ColorSpace/DeviceGray', z(im[:, :, 2].tobytes())), 1)
+caso('imagen', 'bloques-sin-comprimir', con_imagen(D8, z(cru, 0)), 1)
+caso('imagen', 'tabla-fija', con_imagen(D8, z(cru, 6, zlib.Z_FIXED)), 1)
+caso('imagen', 'solo-huffman', con_imagen(D8, z(cru, 6, zlib.Z_HUFFMAN_ONLY)), 1)
+falso = np.frombuffer((z(cru)[2:90000] * 60)[:len(cru)], np.uint8).reshape(im.shape)      # lo descomprimido está lleno de comienzos de bloque
+caso('imagen', 'comienzos-falsos', con_imagen(D8, z(falso.tobytes(), 0)), 1, verdad=lambda: caja(falso))
+fil = b''.join(b'\x02' + ((im[i].astype(int) - (im[i - 1] if i else 0)) & 255).astype(np.uint8).tobytes() for i in range(1300))
+caso('imagen', 'predictor', con_imagen(D8 + '/DecodeParms<</Predictor 15/Colors 3/Columns 1300>>', z(fil)), 0)
+caso('imagen', 'decode-al-reves', con_imagen(D8 + '/Decode[1 0 1 0 1 0]', z(cru)), 0)
+caso('imagen', 'girada', con_imagen(D8, z(cru), '250 120 -120 250 140 20 cm'), 0)
+caso('imagen', 'volteada', con_imagen(D8, z(cru), '-360 0 0 -360 380 380 cm'), 1)
+caso('imagen', 'ampliada', con_imagen('/Width 40/Height 40/BitsPerComponent 8/ColorSpace/DeviceRGB', z(imagen(40, 40).tobytes())), 0, tope=3)
+caso('imagen', 'mascara-suave', con_imagen(D8 + '/SMask 11 0 R', z(cru), objs=[(11, flujo('/Type/XObject/Subtype/Image/Width 1300/Height 1300/BitsPerComponent 8/ColorSpace/DeviceGray', im[:, :, 0].tobytes()))]), 0)
+g4 = (im[:, :, 1] >> 4); caso('imagen', 'cuatro-bits', con_imagen('/Width 1300/Height 1300/BitsPerComponent 4/ColorSpace/DeviceGray', z((g4[:, ::2] << 4 | g4[:, 1::2]).astype(np.uint8).tobytes())), 0)
+caso('imagen', 'corta', con_imagen(D8, z(cru[:len(cru) // 2])), None, tope=60)
+
+
+# ---- reticula
+def malla(bc=16, bk=8, sombra='', extra='', objs=(), col=90, filas=90, onda=0.02):
+    f = bytearray(); mx = (1 << bc) - 1
+    for j in range(filas):
+        for i in range(col):
+            x = i / (col - 1) + onda * math.sin(j / 5); y = j / (filas - 1) + onda * math.sin(i / 4); x, y = (min(max((q + .05) / 1.1, 0), 1) for q in (x, y))
+            f += round(x * mx).to_bytes(bc // 8, 'big') + round(y * mx).to_bytes(bc // 8, 'big')
+            for k in range(3): f += round((.5 + .5 * math.sin(i / 9 + j / 7 * (k + 1))) * ((1 << bk) - 1)).to_bytes(bk // 8, 'big')
+    d = f'/ShadingType 5/ColorSpace/DeviceRGB/BitsPerCoordinate {bc}/BitsPerComponent {bk}/VerticesPerRow {col}/Decode[0 400 0 400 0 1 0 1 0 1]{sombra}'
+    return pdf(extra + '/S sh', '/Shading<</S 10 0 R>>' + GS.replace('/CA', '/ca'), [(10, flujo(d, bytes(f))), *objs])
+caso('reticula', 'control', malla(), 1)
+caso('reticula', 'colores-de-16', malla(32, 16), 1)
+caso('reticula', 'plegada', malla(onda=.12), 1)
+caso('reticula', 'translucida', malla(extra='/T gs '), 1)
+caso('reticula', 'recortada', malla(extra=circulo(200, 200, 120) + 'W n '), 1)
+def malla_f():
+    f = bytearray()
+    for j in range(60):
+        for i in range(60): f += struct.pack('>HHB', round(i / 59 * 65535), round(j / 59 * 65535), round(255 * (.5 + .5 * math.sin(i / 9 + j / 7))))
+    return pdf('/S sh', '/Shading<</S 10 0 R>>', [(10, flujo('/ShadingType 5/ColorSpace/DeviceRGB/BitsPerCoordinate 16/BitsPerComponent 8/VerticesPerRow 60/Decode[0 400 0 400 0 1]/Function 11 0 R', bytes(f))), (11, b'<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>')])
+caso('reticula', 'con-funcion', malla_f(), 0)
+
+
+# ---- agujas
+def agujas(n, op='f', ancho=.12, color='0 g'):
+    r = random.Random(3); s = [color]
+    for _ in range(n):
+        x, y, t, l = r.uniform(0, 400), r.uniform(0, 400), r.uniform(0, 6.283), r.uniform(20, 200); c, d = math.cos(t), math.sin(t)
+        s.append(f'{x:.2f} {y:.2f} m {x + l * c:.2f} {y + l * d:.2f} l {x - ancho * d:.2f} {y + ancho * c:.2f} l h')
+    return '\n'.join(s) + ' ' + op
+caso('agujas', 'control', pdf(agujas(70000)), 1, tope=4)
+caso('agujas', 'par-impar', pdf(agujas(70000, 'f*')), 0, tope=4)
+caso('agujas', 'pocas', pdf(agujas(3000, ancho=.6)), 0)
+caso('agujas', 'translucida', pdf('/T gs ' + agujas(70000), GS.replace('/CA', '/ca')), 1, tope=4)
+tiras = '0 g\n' + '\n'.join(f'{x / 10:.2f} 0 m {x / 10 + .05:.2f} 0 l {x / 10 + .05:.2f} 400 l {x / 10:.2f} 400 l h\n' for x in range(4000)) * 13 + ' f'
+caso('agujas', 'tiras-alineadas', pdf(tiras), 1)
+
+
+# ---- funciones: bucle y rondas
+def sombra_f(ps, dom=100, rango=3, pre=''):
+    return pdf(f'{pre}{LADO / dom} 0 0 {LADO / dom} 0 0 cm /S sh', '/Shading<</S 10 0 R>>', [(10, f'<</ShadingType 1/ColorSpace/{"DeviceRGB" if rango == 3 else "DeviceGray"}/Domain[0 {dom} 0 {dom}]/Function 11 0 R>>'.encode()),
+        (11, flujo(f'/FunctionType 4/Domain[0 {dom} 0 {dom}]/Range[{"0 1 " * rango}]', ps.encode()))])
+def feistel(n=90, p=4999, que='', raro=40):
+    r = random.Random(1); s = ['{ cvi exch cvi exch']; ops = []
+    for i in range(n):
+        k = r.randrange(1, 4999); c = r.randrange(2, 4999); m = p; t = 'c' if i % 5 == 4 else 'q'
+        if i == raro and que == 'cubo': t = '3'
+        if i == raro and que == 'modulo': m = 4987
+        if i == raro and que == 'fraccion': k = k + .5
+        if i == raro and que == 'signo': t = '-'
+        ops.append((t, k, c, m)); f = {'q': 'dup dup mul', 'c': f'dup {c} mul', '3': 'dup dup dup mul 97 mod mul', '-': 'dup dup mul neg'}[t]
+        s.append(f'{f} 3 -1 roll add {k} add {"cvi " if isinstance(k, float) else ""}{m} mod')
+    s.append(f'exch pop {p} div dup dup }}'); return ' '.join(s), ops, p
+def cuenta_feistel(ops, p):
+    g = (np.arange(LADO) + .5) / 4; x = np.tile(np.trunc(g).astype(np.int64), (LADO, 1)); y = np.tile(np.trunc(g[::-1]).astype(np.int64)[:, None], (1, LADO))
+    for t, k, c, m in ops:
+        v = {'q': y * y, 'c': y * c, '3': y * ((y * y) % 97), '-': -(y * y)}[t] + x; v = np.trunc(v + k).astype(np.int64)
+        x, y = y, np.fmod(v, m)
+    q = np.clip(y / p, 0, 1) * 255; return np.repeat(np.floor(q + .5)[:, :, None], 3, 2)
+for q, n, p, sal in (('control', 90, 4999, 1), ('cubo', 90, 4999, 0), ('modulo', 90, 4999, 0), ('fraccion', 90, 4999, 0), ('signo', 90, 4999, 0), ('p-5787', 90, 5779, 1), ('p-5791', 90, 5791, 0), ('pocas', 30, 4999, 0)):
+    ps, ops, p = feistel(n, p, q); caso('rondas', q, sombra_f(ps), sal, verdad=lambda ops=ops, p=p: cuenta_feistel(ops, p))
+def escape(n=60, que='', raro=30):
+    blo = []
+    for i in range(n):
+        c, lim = (.31, 4) if not (i == raro and que == 'constante') else (.29, 4)
+        if i == raro and que == 'limite': lim = 3
+        blo.append((c, lim))
+    s = '{ 50 sub 25 div exch 50 sub 25 div exch 0 ' + ' '.join(f'3 1 roll 2 copy dup mul exch dup mul add {l} lt {{ 2 copy mul 2 mul .4 add 3 1 roll dup mul exch dup mul exch sub {c} sub exch 3 -1 roll 1 add }} {{ 3 -1 roll }} ifelse' for c, l in blo) + f' 3 1 roll pop pop {n} div dup dup }}'
+    return s, blo
+def cuenta_fina(blo, m):
+    global LADO; L = LADO; LADO = L * m
+    try: return cuenta_escape_en(blo, 4 * m).reshape(L, m, L, m, 3).mean((1, 3))
+    finally: LADO = L
+def cuenta_escape(blo, m=1):
+    return cuenta_fina(blo, m) if m > 1 else np.floor(cuenta_escape_en(blo, 4) + .5)
+def cuenta_escape_en(blo, e):
+    g = (np.arange(LADO) + .5) / e; x = np.tile((g - 50) / 25, (LADO, 1)); y = np.tile(((g[::-1] - 50) / 25)[:, None], (1, LADO)); n = np.zeros_like(x)
+    for c, l in blo:
+        d = x * x + y * y < l; nx = x * x - y * y - c; ny = 2 * x * y + .4; x = np.where(d, nx, x); y = np.where(d, ny, y); n += d
+    return np.repeat((np.clip(n / len(blo), 0, 1) * 255)[:, :, None], 3, 2)
+for q, sal in (('control', 1), ('constante', None), ('limite', None)):
+    s, b = escape(que=q); caso('bucle', q, sombra_f(s), sal, verdad=lambda b=b: cuenta_escape(b))
+s, b = escape(6); caso('bucle', 'pocas', sombra_f(s), 0, verdad=lambda b=b: cuenta_escape(b, 4))
+
+
+# ---- texturas y patrones
+def hojas(lado, giro=0, extra='', n=1):
+    f = ''.join(f'{R.random():.2f} {R.random():.2f} {R.random():.2f} rg {circulo(R.uniform(0, 1000), R.uniform(0, 1000), R.uniform(20, 160))} f ' for _ in range(500))
+    c, s = math.cos(giro) * lado / 1000, math.sin(giro) * lado / 1000
+    return pdf(extra + ''.join(f'q {c:.5f} {s:.5f} {-s:.5f} {c:.5f} {60 + 90 * i} {60 + 60 * i} cm /F Do Q ' for i in range(n)), '/XObject<</F 10 0 R>>' + GS.replace('/CA', '/ca'), [(10, flujo('/Type/XObject/Subtype/Form/BBox[0 0 1000 1000]/Group<</S/Transparency/CS/DeviceRGB/I true>>', f.encode()))])
+caso('texturas', 'control', hojas(120, n=3), 1); caso('texturas', 'girada', hojas(120, .5, n=2), 1); caso('texturas', 'grande', hojas(330), 0)
+caso('texturas', 'multiplica', hojas(150, extra='0.9 0.7 0.5 rg 0 0 400 400 re f /M gs ', n=2), 1); caso('texturas', 'translucida', hojas(150, extra='/T gs ', n=3), 1)
+def cuadro(a, c):
+    r = np.full((LADO, LADO, 3), 255.); r[20:380, 20:380] = [255 * (1 - a + a * v) for v in c]; return r
+def patron(paso, extra='', tipo=1):
+    d = f'/Type/Pattern/PatternType 1/PaintType {tipo}/TilingType 1/BBox[0 0 10 10]/XStep {paso}/YStep {paso}/Resources<<>>/Matrix[{extra or "1 0 0 1 0 0"}]'
+    col = '' if tipo == 2 else '0.9 0.1 0.2 rg '; return pdf(('/Pattern cs /P scn ' if tipo == 1 else '/C cs 0 0.3 0.8 /P scn ') + '20 20 360 360 re f', '/Pattern<</P 10 0 R>>/ColorSpace<</C[/Pattern/DeviceRGB]>>', [(10, flujo(d, (col + '0 0 5 5 re f 6 6 3 3 re f').encode()))])
+caso('mosaico', 'normal', patron(10), None); caso('mosaico', 'menudo', patron(10, '.02 0 0 .02 0 0'), None, verdad=lambda: cuadro(.34, (.9, .1, .2))); caso('mosaico', 'girado', patron(10, '1.2 .7 -.7 1.2 3 4'), None, tope=2.5)
+caso('mosaico', 'con-hueco', patron(17), None); caso('mosaico', 'pisandose', patron(7), None, tope=2.5); caso('mosaico', 'sin-color', patron(10, tipo=2), None)
+
+
+# ---- discontinua
+def rayas(d, w=6, extra=''): return pdf(extra + f'{w} w {d} d ' + ' '.join(f'20 {y} m 380 {y + 9} l S' for y in range(20, 380, 25)))
+caso('discontinua', 'finisima', rayas('[.0003 .0002] 0'), None, igual=pdf('/T gs 6 w ' + ' '.join(f'20 {y} m 380 {y + 9} l S' for y in range(20, 380, 25)), GS.replace('0.4', '0.6'))); caso('discontinua', 'medio-pixel', rayas('[.3 .2] 0'), None); caso('discontinua', 'visible', rayas('[9 4 2 4] 3'), None)
+caso('discontinua', 'remate-redondo', rayas('[.3 9] 0', extra='1 J '), None); caso('discontinua', 'remate-que-tapa', rayas('[.0003 .0002] 0', extra='1 J '), None)
+
+
+# ---- cadena
+def cadena(n=1500, que='', raro=700):
+    """Página i: un cuadro cuyo sitio y color dependen de i. Nodo j: Kids [página j, nodo j+1]; lo heredado, en el primero y a mitad."""
+    o = {1: '<</Type/Catalog/Pages 10 0 R>>'}; nodo = lambda j: 10 + 3 * j
+    for j in range(n):
+        k = nodo(j); ult = j == n - 1; cu = n - j; her = ''
+        if j == 0: her = '/MediaBox[0 0 400 400]/Resources<<>>'
+        if j == n // 2: her = '/MediaBox[0 0 400 200]/Rotate 90'
+        hijos = f'{k + 1} 0 R' + ('' if ult else f' {nodo(j + 1)} 0 R')
+        if j == raro:
+            if que == 'cuenta-mal': cu -= 3
+            if que == 'al-reves': hijos = f'{nodo(j + 1)} 0 R {k + 1} 0 R'
+            if que == 'ciclo': hijos = f'{k + 1} 0 R {nodo(j - 5)} 0 R'
+        padre = '' if j == 0 else f'/Parent {nodo(j - 1)} 0 R'; o[k] = f'<</Type/Pages{padre}/Kids[{hijos}]/Count {cu}{her}>>'
+        o[k + 1] = f'<</Type/Page/Parent {k} 0 R/Contents {k + 2} 0 R>>'
+        if j == raro and que == 'dos-nodos':          # la página, dentro de un nodo suyo
+            o[k] = f'<</Type/Pages{padre}/Kids[{10 + 3 * n} 0 R {nodo(j + 1)} 0 R]/Count {cu}{her}>>'; o[10 + 3 * n] = f'<</Type/Pages/Parent {k} 0 R/Kids[{k + 1} 0 R]/Count 1>>'
+    flu = {nodo(j) + 2: flujo('', f'{j % 7 / 7:.2f} {j % 11 / 11:.2f} {j % 5 / 5:.2f} rg {j % 40 * 8} {j % 23 * 7} 60 40 re f'.encode()) for j in range(n)}
+    s = bytearray(b'%PDF-1.7\n'); en = {}; prox = 11 + 3 * n; nums = sorted(o)
+    for k in flu: en[k] = (1, len(s), 0); s += b'%d 0 obj\n' % k + flu[k] + b'\nendobj\n'
+    for i in range(0, len(nums), 200):
+        tr = nums[i:i + 200]; cab, cu = '', ''
+        for x in tr: cab += f'{x} {len(cu)} '; cu += o[x] + '\n'
+        for q, x in enumerate(tr): en[x] = (2, prox, q)
+        en[prox] = (1, len(s), 0); s += b'%d 0 obj\n' % prox + flujo(f'/Type/ObjStm/N {len(tr)}/First {len(cab)}', (cab + cu).encode()) + b'\nendobj\n'; prox += 1
+    en[prox] = (1, len(s), 0); t = b''.join(struct.pack('>BIH', *en.get(i, (0, 0, 0))) for i in range(prox + 1)); x = len(s)
+    s += b'%d 0 obj\n' % prox + flujo(f'/Type/XRef/Size {prox + 1}/W[1 4 2]/Root 1 0 R', t) + b'\nendobj\nstartxref\n%d\n%%%%EOF\n' % x
+    return bytes(s)
+PG = [1, 2, 650, 699, 760, 1499]
+caso('cadena', 'control', cadena(), 1, paginas=PG); caso('cadena', 'dos-nodos', cadena(que='dos-nodos'), 0, paginas=PG)
+caso('cadena', 'cuenta-mal', cadena(que='cuenta-mal'), 0, paginas=[1, 2, 650]); caso('cadena', 'al-reves', cadena(que='al-reves'), 0, paginas=[1, 650, 700, 701, 1499, 1500]); caso('cadena', 'ciclo', cadena(que='ciclo'), 0, paginas=[1, 650])
+
+SALTA = {'puntos': r'^puntos: \d', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d'}
+APAGABLE = {'puntos', 'rondas', 'recortes', 'cadena', 'agujas', 'bucle', 'texturas'}
+
+
+def dibuja(f, sal, pags, lado=LADO, **env):
+    r = subprocess.run([A.binario, f, str(lado), sal, *map(str, pags)], capture_output=True, text=True, timeout=120, env={**os.environ, 'MOTOR_CRONICA': '1', **env}); v = []
+    for n in pags:
+        try:
+            with open(f'{sal}_p{n}.ppm', 'rb') as g: d = g.read()
+            w, h = map(int, d.split(b'\n', 3)[1].split()); v.append(np.frombuffer(d[-w * h * 3:], np.uint8).reshape(h, w, 3).astype(float))
+        except FileNotFoundError: v.append(None)
+    return v, r.stderr, r.returncode
+
+
+def fino(f, sal, pags, k=4, **env):      # a k veces el tamaño y reducido: ahí el suavizado de cada uno ya no cuenta
+    return [None if a is None else a[:a.shape[0] // k * k, :a.shape[1] // k * k].reshape(a.shape[0] // k, k, a.shape[1] // k, k, 3).mean((1, 3)) for a in dibuja(f, sal, pags, LADO * k, **env)[0]]
+
+
+def dif(x, y):
+    d = 0
+    for a, b in zip(x, y):
+        if (a is None) != (b is None): return float('inf')
+        if a is not None: h, w = min(a.shape[0], b.shape[0]), min(a.shape[1], b.shape[1]); d = max(d, float(np.abs(a[:h, :w] - b[:h, :w]).mean()))
+    return d
+
+
+mal = 0
+print(f'{"ruta":12s}{"PDF":24s}{"salta":>7s}{"reserva":>9s}{"sin ruta":>10s}{"MuPDF":>10s}{"cuenta":>9s}')
+with tempfile.TemporaryDirectory() as t:
+    for ruta, nombre, datos, salta, k in CASOS:
+        if A.rutas and ruta not in A.rutas: continue
+        f = f'{t}/{ruta}-{nombre}.pdf'; open(f, 'wb').write(datos); pg = k.get('paginas', [1]); q = []
+        if A.guarda: os.makedirs(AQUI + '/rotos', exist_ok=True); open(f'{AQUI}/rotos/{ruta}-{nombre}.pdf', 'wb').write(datos)
+        x, e, rc = dibuja(f, t + '/x', pg); si = bool(re.search(SALTA.get(ruta, '$^'), e, re.M)); res = 'a la reserva' in e
+        if rc < 0: q.append(f'cae con la señal {-rc}')
+        if salta is not None and si != bool(salta): q.append('salta y no debía' if si else 'no salta')
+        d1 = dif(x, dibuja(f, t + '/y', pg, MOTOR_SIN=ruta)[0]) if ruta in APAGABLE else 0
+        if d1 > k.get('tope', 1.5): q.append('cambia sin la ruta')
+        d2 = d3 = None
+        if 'verdad' in k:                    # como mucho medio nivel; donde manda el suavizado de los recortes, no peor que MuPDF a este tamaño
+            ve = [k['verdad']()]; d3 = dif(x, ve)
+            if ruta == 'recortes': d2 = dif(dibuja(f, t + '/z', pg, MOTOR_RESERVA='1')[0], ve)
+            if d3 > max(.5, (d2 or 0) * 1.02): q.append('no es lo que sale de la cuenta')
+        elif 'igual' in k: open(t + '/i.pdf', 'wb').write(k['igual']); d2 = dif(x, fino(t + '/i.pdf', t + '/z', pg, MOTOR_RESERVA='1')); q += ['no es igual que el equivalente'] if d2 > 1.5 else []
+        else: d2 = dif(x, fino(f, t + '/z', pg, MOTOR_RESERVA='1')); q += ['no se parece a MuPDF'] if d2 > k.get('tope', 1.5) else []
+        mal += bool(q); n = lambda v: '-' if v is None else f'{v:.3f}'
+        print(f'{ruta:12s}{nombre:24s}{"sí" if si else "no":>7s}{"sí" if res else "no":>9s}{n(d1):>10s}{n(d2):>10s}{n(d3):>9s}  {"; ".join(q)}', flush=True)
+print(f'{mal} mal'); sys.exit(mal > 0)
