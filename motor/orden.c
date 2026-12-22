@@ -166,7 +166,8 @@ int lee_contenido(const uint8_t *t, size_t n, Lexico *l) {
     free(c);
     return bien;
 }
+static void suelta1(void *v, int i, int hilo) { const Tramo *t = &((Lexico *)v)->tr[i]; (void)hilo; free(t->o); free(t->num); free(t->pt); }
 void suelta_lexico(Lexico *l) {
-    for (int i = 0; i < l->ntr; i++) { free(l->tr[i].o); free(l->tr[i].num); free(l->tr[i].pt); }
+    if (l->ntr) reparte(l->ntr, suelta1, l);
     free(l->tr); l->tr = NULL; l->ntr = 0;
 }

@@ -12,3 +12,11 @@
 | fractal | 562 · 565 | **643 · 636** | 565 · 569 |
 
 Desde 4 MB empeora los casos de capas medianas. Se queda desde 16 MB. En macOS no cambia nada: allí esa llamada no existe y la página es de 16 KB.
+
+## Quién estrena una página de 2 MB
+
+Con páginas de 2 MB, si varios hilos escriben a la vez por primera vez en la misma, el núcleo la pone a cero para uno y los demás esperan. Por eso
+los bloques grandes que se reparten los estrena antes un hilo por página (`estrena_entre`), y se devuelven también en paralelo (`devuelve`).
+
+Dos intentos que salieron mal y no se quedaron: el lienzo de salida en páginas de 2 MB (88 ms solo en estrenarlo) y juntar los contenidos con una copia
+en paralelo (650 ms). En su lugar, el flujo grande se infla directamente en su sitio.

@@ -1,6 +1,7 @@
 // Un grupo de hilos y un contador atómico: quien acaba coge el siguiente índice. Giran un rato antes de dormir.
 #include "comun.h"
 #include <pthread.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -16,7 +17,9 @@
 #endif
 
 enum { MAX_HILOS = 64 };
-static const double GIRO_S = 0.0005;                      // hipótesis hasta medir en un Mac: ver medidas/maquina.md
+static const double GIRO_S = 0.005;                       // que no se duerman mientras una página se lee en serie: medidas/bandas.md. En un Mac, sin medir
+static const double CEDE_S = 20e-6;                      // a partir de aquí, quien espera cede el sitio: con otros programas en marcha, girar sin más los estorba a todos
+static const double ROBO_S = 100e-6;
 static pthread_mutex_t cerrojo = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t aviso = PTHREAD_COND_INITIALIZER;
 static struct { _Alignas(LINEA_CACHE) atomic_int sig; _Alignas(LINEA_CACHE) atomic_int dentro; _Alignas(LINEA_CACHE) atomic_uint vuelta; } T;
@@ -40,7 +43,8 @@ static void *hilo(void *p) {
         const double t0 = ahora_s();
         while (atomic_load_explicit(&T.vuelta, memory_order_acquire) == vista) {
             for (int k = 0; k < 64; k++) RESPIRA();
-            if (ahora_s() - t0 > GIRO_S) {
+            double t = ahora_s() - t0; if (t > CEDE_S) { sched_yield(); const double u = ahora_s() - t0; t = u - t > ROBO_S ? GIRO_S + 1 : u; }   // si al ceder ha entrado otro, a dormir
+            if (t > GIRO_S) {
                 pthread_mutex_lock(&cerrojo);
                 while (atomic_load(&T.vuelta) == vista) pthread_cond_wait(&aviso, &cerrojo);
                 pthread_mutex_unlock(&cerrojo);
@@ -70,7 +74,7 @@ void reparte(int n, Tarea f, void *ctx) {
     pthread_cond_broadcast(&aviso);
     pthread_mutex_unlock(&cerrojo);
     trabaja(0);
-    while (atomic_load_explicit(&T.dentro, memory_order_acquire)) RESPIRA();
+    for (int k = 0; atomic_load_explicit(&T.dentro, memory_order_acquire); k++) if (k < 512) RESPIRA(); else sched_yield();
 }
 
 // ---- memoria de la página
@@ -104,6 +108,24 @@ void *pide(Memoria *m, size_t n) {
     void *r = m->p; m->p += n;
     return r;
 }
+// Con páginas de 2 MB, si varios hilos estrenan la misma a la vez, cada uno pone a cero una entera y sobran todas menos una: medidas/memoria.md.
+typedef struct { volatile char *p; size_t n; } Nueva; enum { DOS_MB = 2 << 20 };
+static void toca(void *v, int i, int hilo) { const Nueva *c = v; (void)hilo; const size_t a = (size_t)i * DOS_MB; if (a < c->n) c->p[a] = 0; }
+void estrena_entre(void *p, size_t n) {
+#ifdef MADV_HUGEPAGE
+    const size_t sobra = (DOS_MB - (uintptr_t)p % DOS_MB) % DOS_MB; if (n < 4 * (size_t)DOS_MB) return;
+    Nueva c = {(char *)p + sobra, n - sobra}; reparte((int)((n - sobra + DOS_MB - 1) / DOS_MB), toca, &c);
+#else
+    (void)p; (void)n;
+#endif
+}
+enum { PIEZA = 8 << 20 };
+static void vacia(void *v, int i, int hilo) { const Nueva *c = v; (void)hilo; const size_t a = (size_t)i * PIEZA; madvise((void *)(uintptr_t)(c->p + a), c->n - a < PIEZA ? c->n - a : PIEZA, MADV_DONTNEED); }
+void devuelve(void *p, size_t n) {
+    if (n >= 8 * (size_t)PIEZA) { Nueva c = {p, n}; reparte((int)((n + PIEZA - 1) / PIEZA), vacia, &c); }
+    munmap(p, n);
+}
+void *pide_entre(Memoria *m, size_t n) { void *p = pide(m, n); if (n >= 16u << 20 && !m->lista->usado) estrena_entre(p, n); return p; }
 typedef struct { char *p; size_t n; } Cero;
 static void cero(void *v, int i, int hilo) { const Cero *c = v; (void)hilo; const size_t a = (size_t)i << 18; memset(c->p + a, 0, c->n - a < 1u << 18 ? c->n - a : 1u << 18); }
 void *pide0(Memoria *m, size_t n) {                       // lo grande recién salido de mmap ya es cero
@@ -116,10 +138,18 @@ void hereda(Memoria *m, Memoria *de) {
     Bloque *b = de->lista; while (b->sig) b = b->sig;
     b->sig = m->lista; m->lista = de->lista; m->total += de->total; de->lista = NULL; de->p = de->fin = NULL; de->total = 0;
 }
+static void uno_fuera(void *v, int i, int hilo) { Bloque *b = ((Bloque **)v)[i]; (void)hilo; munmap(b, b->n); }
 void suelta_todo(Memoria *m) {
+    Bloque *fuera = NULL;
     pthread_mutex_lock(&de_libres);
-    for (Bloque *b = m->lista, *s; b; b = s) { s = b->sig; if (b->n <= GUARDA - en_libres) { en_libres += b->n; b->sig = libres; libres = b; } else munmap(b, b->n); }
+    for (Bloque *b = m->lista, *s; b; b = s) { s = b->sig; if (b->n <= GUARDA - en_libres) { en_libres += b->n; b->sig = libres; libres = b; } else { b->sig = fuera; fuera = b; } }
     pthread_mutex_unlock(&de_libres);
+    size_t k = 0; for (Bloque *b = fuera; b; b = b->sig) k++;
+    if (k > 8) {                                          // muchos bloques: cada hilo devuelve unos cuantos
+        Bloque **v = malloc(k * sizeof *v);
+        if (v) { k = 0; for (Bloque *b = fuera; b; b = b->sig) v[k++] = b; reparte((int)k, uno_fuera, v); free(v); fuera = NULL; }
+    }
+    for (Bloque *b = fuera, *s; b; b = s) { s = b->sig; devuelve(b, b->n); }
     m->lista = NULL; m->p = m->fin = NULL; m->total = 0;
 }
 void falla(Memoria *m, const char *motivo) { m->lanza(m->quien, motivo); abort(); }

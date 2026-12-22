@@ -88,3 +88,39 @@ infinito    p982335     567.9 ms  real   0.98 s  dif  0.381  nota  0.976  testig
 infinito    p999999     329.0 ms  real   0.73 s  dif  0.008  nota    1.0  testigo: -
 babel       p2          118.7 ms  real   0.13 s  dif  0.808  nota   0.95  testigo: bien
 Fidelidad 0.9556 en 14 sesiones; la peor diferencia, 6.437
+== semilla 900006, 85ecc39
+fractal     p1          492.4 ms  real   0.52 s  dif  0.148  nota  0.991  testigo: bien
+gigapixel   p1         3078.5 ms  real   3.20 s  dif    0.0  nota    1.0  testigo: bien
+abismo      p1         1859.6 ms  real   1.92 s  dif      -  nota      -  testigo: bien
+malla       p1         1055.9 ms  real   1.11 s  dif      -  nota      -  testigo: -
+infinito    p1         1066.5 ms  real   1.54 s  dif  0.515  nota  0.968  testigo: -
+babel       p1          837.9 ms  real   0.86 s  dif   0.55  nota  0.966  testigo: bien
+oraculo     p1          185.1 ms  real   0.20 s  dif  0.158  nota   0.99  testigo: -
+firmamento  p1          466.2 ms  real   0.48 s  dif  0.297  nota  0.981  testigo: -
+enigma      p1          795.7 ms  real   0.81 s  dif    0.0  nota    1.0  testigo: -
+guiones     p1           16.1 ms  real   0.03 s  dif  0.295  nota  0.982  testigo: bien
+ovillo      p1          943.7 ms  real   0.96 s  dif  6.637  nota  0.585  testigo: bien
+cebolla     p1          257.9 ms  real   0.28 s  dif   0.05  nota  0.997  testigo: -
+helipuerto  p1         1712.2 ms  real   1.75 s  dif  0.008  nota    1.0  testigo: -
+infinito    p982335     548.3 ms  real   0.98 s  dif  0.342  nota  0.979  testigo: -
+infinito    p999999     612.9 ms  real   1.05 s  dif  0.351  nota  0.978  testigo: -
+babel       p2          264.0 ms  real   0.29 s  dif  0.485  nota   0.97  testigo: bien
+Fidelidad 0.9561 en 14 sesiones; la peor diferencia, 6.637
+== semilla 900007, 85ecc39
+fractal     p1          619.4 ms  real   0.65 s  dif  0.151  nota  0.991  testigo: bien
+gigapixel   p1         3111.3 ms  real   3.23 s  dif    0.0  nota    1.0  testigo: bien
+abismo      p1         1631.9 ms  real   1.69 s  dif      -  nota      -  testigo: bien
+malla       p1          972.5 ms  real   1.02 s  dif      -  nota      -  testigo: -
+infinito    p1          817.6 ms  real   1.27 s  dif  0.485  nota   0.97  testigo: -
+babel       p1           58.7 ms  real   0.07 s  dif   0.52  nota  0.968  testigo: bien
+oraculo     p1          167.6 ms  real   0.18 s  dif  0.198  nota  0.988  testigo: -
+firmamento  p1          453.1 ms  real   0.47 s  dif  0.249  nota  0.984  testigo: -
+enigma      p1          782.7 ms  real   0.80 s  dif    0.0  nota    1.0  testigo: -
+guiones     p1           15.4 ms  real   0.03 s  dif  0.192  nota  0.988  testigo: bien
+ovillo      p1          867.2 ms  real   0.89 s  dif  6.001  nota  0.625  testigo: bien
+cebolla     p1          302.3 ms  real   0.33 s  dif  0.075  nota  0.995  testigo: -
+helipuerto  p1         1429.8 ms  real   1.47 s  dif  0.008  nota    1.0  testigo: -
+infinito    p982335     889.4 ms  real   1.35 s  dif  0.512  nota  0.968  testigo: -
+infinito    p999999     677.2 ms  real   1.14 s  dif  0.256  nota  0.984  testigo: -
+babel       p2          659.1 ms  real   0.68 s  dif  0.554  nota  0.965  testigo: bien
+Fidelidad 0.9589 en 14 sesiones; la peor diferencia, 6.001

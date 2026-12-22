@@ -98,18 +98,18 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 
 | Prueba | Mejor hoy | Suelo de hoy | Presupuesto | Objetivo | Aquí, Ryzen (mín. / mediana) |
 |---|---|---|---|---|---|
-| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2834 / 2882 |
-| enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 743 / 775, sin GPU |
-| helipuerto | 352 | 255 | 150-240 | **220** | 1611 / 1630 |
-| abismo | 339 | 253 | 135-210 | **190** | 1295 / 1315 |
-| cebolla | 195 | 135 | 45-90 | **90** | 280 / 296 |
-| infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 1022 / 1040; p. 999999: 975 / 984 |
-| malla | 133 | 99 | 95-140 | **115** | 887 / 900 |
-| ovillo | 79 | 48 | 25-45 con estimador | **50** | 772 / 793, exacto |
-| firmamento | 68 | 54 | sin calcular | **50** | 457 / 460 |
-| infinito p. 1 (abrir + página) | 28 | | mandan la rampa y los hilos | igualar | 871 / 886 |
-| oraculo, fractal, babel, guiones | 6,5 · 9,6 · 3,5 y 13 · 1,7 | | mandan la rampa y los hilos | igualar | 170 / 171 · 372 / 383 · 54 / 57 y 129 / 137 · 18 / 19 |
-| pergamino: pasar / primera / 4000 px | 1,3 / 3,8 / 8,6 | | umbral de la nota: 2 / 10 / 15 | **≤ 2 / 10 / 15** | 4 / 11-17 / 28-30 |
+| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2166 / 2288 |
+| enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 812 / 817, sin GPU |
+| helipuerto | 352 | 255 | 150-240 | **220** | 775 / 784 |
+| abismo | 339 | 253 | 135-210 | **190** | 907 / 919 |
+| cebolla | 195 | 135 | 45-90 | **90** | 255 / 261 |
+| infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 990 / 994; p. 999999: 939 / 945 |
+| malla | 133 | 99 | 95-140 | **115** | 848 / 862 |
+| ovillo | 79 | 48 | 25-45 con estimador | **50** | 743 / 781, exacto |
+| firmamento | 68 | 54 | sin calcular | **50** | 434 / 455 |
+| infinito p. 1 (abrir + página) | 28 | | mandan la rampa y los hilos | igualar | 840 / 846 |
+| oraculo, fractal, babel, guiones | 6,5 · 9,6 · 3,5 y 13 · 1,7 | | mandan la rampa y los hilos | igualar | 169 / 171 · 328 / 333 · 45 / 46 y 126 / 127 · 12 / 12 |
+| pergamino: pasar / primera / 4000 px | 1,3 / 3,8 / 8,6 | | umbral de la nota: 2 / 10 / 15 | **≤ 2 / 10 / 15** | 2 / 5-6 / 12 |
 
 > **Estado:** la última columna es de un Ryzen 7 4800HS. **Ningún objetivo está validado**: son para un M1 Pro y no se ha medido en ninguno (`medidas/resultado.md`).
 
@@ -235,7 +235,7 @@ Una por sesión, en el orden del apartado 8: primero las que estrenan cimientos 
 5. El tiempo del apartado 5, con `banco/tiempos.py`. En `rondas`, 900 ms: los 280 llegan con la GPU, en la fase 6.
 6. El corpus que no es de la arena no cambia.
 
-> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico` y `discontinua`. El punto 5 no se puede juzgar sin un M1. Sin demostrar: `Caja.lean`, `Disco.lean` y las cotas de `mosaico` y `discontinua`. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
+> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico` y `discontinua`. El punto 5 no se puede juzgar sin un M1. `Caja.lean` y `Disco.lean`, demostrados sobre enteros (el redondeo del `float`, no). `Guion.lean` da la cota de `discontinua`. Sin demostrar: la de `mosaico`. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
 
 ### Fase 6. Al límite
 
@@ -260,7 +260,7 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 
 **Puerta:** el banco entero en verde y la Media calculada, ≥ 98 %.
 
-> **Estado (22-12-2026): la puerta NO se pasa.** La Media calculada aquí es ≈ 95 %, no 98 %: interactividad 0,79 y fidelidad 0,958; lo demás, 1. Las 5 reservadas y la estabilidad están hechas; la metamórfica tiene 1 fallo de 5, explicado y sin cambiar el límite; y el millón de mutaciones no: se han hecho decenas de miles (`medidas/reservadas.md`).
+> **Estado (22-12-2026): la puerta NO se pasa.** La Media calculada aquí es 97,6 %, no 98 %: interactividad 0,92 y fidelidad 0,961; lo demás, 1. Si el ovillo tuviera nota 1, serían 98,1 %. Las 7 reservadas y la estabilidad están hechas; la metamórfica tiene 1 fallo de 5, explicado y sin cambiar el límite; y el millón de mutaciones no: se han hecho decenas de miles (`medidas/reservadas.md`).
 
 ### Fase 8. La propuesta
 
@@ -305,7 +305,7 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 - **Algoritmo:** sustituir la marca y sumar en la casilla de destino en la misma pasada, con una tabla de 64 KB por trozo. La imagen descomprimida no se escribe nunca. Filtro de caja exacto con sumas enteras por trozos, que se juntan en los bordes.
 - **Lo que sobra de otros:** en la GPU, el inflado dio un tercio que en la CPU; las tablas con parejas de literales no ayudan (medido por Teseo).
 - **La rompen:** bloques sin comprimir o de tabla fija, predictor PNG, un comienzo de bloque falso.
-- **Por demostrar:** `Caja.lean`, la suma por trozos sin desbordar.
+- **Demostrado:** `Caja.lean`, la suma por trozos sin desbordar.
 
 ### 8.5 `recortes` (cebolla)
 
@@ -340,7 +340,7 @@ Un path de un millón de aristas con todo más fino que un píxel. Unas 200 aguj
 - **Condición:** todos los bloques tienen la misma forma normal. Uno solo distinto y va por el camino general.
 - **Algoritmo:** iterar con detección de ciclo por igualdad de bits. En las zonas interiores, un certificado de que la órbita no escapa: un disco que vuelve dentro de sí mismo, con el error de redondeo sumado.
 - **No hagas:** rellenar un bloque porque su borde no escapa. El firmamento está hecho para cazar eso.
-- **Por demostrar:** `Disco.lean`. Hasta entonces, el certificado está probado, no demostrado.
+- **Demostrado:** `Disco.lean`, sobre enteros. El margen de 0,002 px por el `float` está probado, no demostrado.
 
 ### 8.9 `reticula` (malla)
 

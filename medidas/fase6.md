@@ -18,3 +18,4 @@ que no depende de la máquina, con `banco/tiempos.py` (9 tomas alternadas; todas
 | Páginas de 2 MB | `memoria.md`: abismo, 3230 → 2165 ms | Sí, desde 16 MB |
 | Contenidos de más de 8 MB interpretados por trozos | abismo, 2265 → 1315 ms (21 tomas); guiones, babel, pergamino, helipuerto y oraculo, empate | Sí: ruta `trozos` |
 | Lector con bloques grandes por hilo | 165 → 225 ms | No |
+| Inflar con un testigo que recorre los trozos, sin tandas; geometría de 64 bytes; trazos larguísimos por tajadas | abismo, 1310 → unos 940 ms (tomas sueltas, sin alternar) | Sí |

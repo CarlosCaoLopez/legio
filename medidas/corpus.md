@@ -17,3 +17,18 @@ Los 1.133 PDFs de prueba de pdf.js (commit fee7cd0), 2 páginas de cada uno a 60
 
 Lo que se arregló gracias a esto: la reserva repartía entre bandas páginas con imágenes grandes y cada banda descomprimía la imagen entera
 (`issue19517`: 159 → 11 s), y había bucles de MuPDF que no atendían al plazo.
+
+## Las imágenes de la reserva
+
+La reserva repartía por bandas las páginas con imágenes, y con 16 hilos el dibujo podía cambiar de una pasada a otra (hasta 118 niveles en un píxel).
+Ahora no se parten, ni tampoco las que tienen degradados, grupos, máscaras o patrones; solo las muy cargadas
+(más de 200.000 puntos), siempre en 16 bandas. Se pierde el reparto en las demás: no se ha medido cuánto cuesta. Con el primer cambio, al compararlo con la versión anterior a 600 px (`banco/compara.py`), 161 PDFs se separan más de 1 nivel, y
+**los 161 son idénticos, byte a byte, a la versión anterior con un solo hilo**, que no repartía.
+
+## El dibujo no depende de los hilos
+
+`./lema` con 16 hilos contra `MOTOR_HILOS=1`, a 600 px, sobre 1.492 PDFs (corpus, arena, versiones pequeñas y rotos): **1.491 idénticos**. El que falta es
+gigapixel, 22 bytes de ±1: suma en `float` y el orden cambia (está en la ficha de `imagen`).
+
+La primera pasada daba 118 distintos de 1.232 y sacó dos fallos del motor, que ya estaban en `d5a02ec`: puntos partidos por un corte de la lectura, y
+piezas del mismo color que no se sumaban a los dos lados de un corte (`issue12810`, hasta 71 niveles).

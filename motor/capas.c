@@ -160,8 +160,9 @@ static void celdas(Motor *M, Lista *L, pdf_obj *o, pdf_obj *res, Mat a, const do
         for (int k = 0; k < 4; k++) { double x, y; aplica(&t, r[k & 1 ? 2 : 0], r[k & 2 ? 3 : 1], &x, &y); u0 = dmin(u0, x); v0 = dmin(v0, y); u1 = dmax(u1, x); v1 = dmax(v1, y); }
         if (u1 <= 0 || v1 <= 0 || u0 >= L->w || v0 >= L->h) continue;
         if (M->gasto > 4e8) FALLA("demasiado trabajo");
-        if (!justa) recorta_caja(M, L, &clip, t, r); else recorta_junto(M, L, &clip, t, r);
-        interpreta(M, L, l, res, t, NULL, clip);
+        recorta_caja(M, L, &clip, t, r); Celda C = {.m = t, .r = {r[0], r[1], r[2], r[3]}}; const Celda *antes = L->celda; L->celda = NULL;
+        if (justa && inversa(t, &C.inv)) { L->celda = &C; if (clip >= 0) L->c.v[clip].suma = 1; }
+        interpreta(M, L, l, res, t, NULL, clip); L->celda = antes;
     }
 }
 static int patron_(Motor *M, Pintura *p, Lista *aqui);
@@ -177,7 +178,9 @@ static int patron_(Motor *M, Pintura *p, Lista *aqui) {
     const int justa = fabs(r[2] - r[0] - dx) < 1e-6 * dx && fabs(r[3] - r[1] - dy) < 1e-6 * dy;
     if (!(justa && (M->rutas & R_TEXTURAS) && num && dmax(lx, ly) < 40)) {
         // Celdas grandes: cada una, sus órdenes en su sitio.
-        if (aqui) { if (!(cuantas <= 64)) return 0; celdas(M, aqui, o, res, m, r, (double[4]){i0, i1, j0, j1}, dx, dy, justa); return 1; }
+        // Aquí mismo no se pueden sumar los bordes de las celdas sin huecos: solo si el lienzo cae entero dentro de una.
+        if (aqui) { if (!(cuantas <= 64) || (justa && (floor((x0 - r[0]) / dx - 1e-6) != floor((x1 - r[0]) / dx + 1e-6) || floor((y0 - r[1]) / dy - 1e-6) != floor((y1 - r[1]) / dy + 1e-6)))) return 0;
+            celdas(M, aqui, o, res, m, r, (double[4]){i0, i1, j0, j1}, dx, dy, justa); return 1; }
         if (++M->prof > 60) FALLA("demasiada profundidad");
         if (!(cuantas <= 40000)) FALLA("demasiadas celdas de patrón");
         Lista L = {.w = c->w, .h = c->h, .nivel = p->nivel}; celdas(M, &L, o, res, por(m, (Mat){1, 0, 0, 1, -c->x0, -c->y0}), r, (double[4]){i0, i1, j0, j1}, dx, dy, justa);

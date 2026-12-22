@@ -14,11 +14,19 @@ typedef struct { const float *p; size_t n; } Racha;       // puntos sueltos en c
 typedef struct {
     uint8_t tipo; float factor;                           // la cobertura se multiplica por `factor` (guiones finísimos)
     float x0, y0, x1, y1;                                 // caja que lo contiene
-    size_t n; const void *v; const float *filas;          // filas: [y0, y1) de cada grupo de 64 piezas, si hay muchas
-    double cx, cy, r; Mat m;                              // círculo, o radio y matriz de los puntos
-    const float *cob; int cw;                             // cobertura ya calculada (G_COB), fila a fila desde (x0, y0)
+    size_t n; const void *v;                              // las piezas; NULL si es una sola caja, que va en `una`
+    union {                                               // en una página puede haber millones: que quepa en 64 bytes
+        const float *filas;                               // [y0, y1) de cada grupo de 64 piezas, solo si n > 256
+        Caja una;
+        struct { double cx, cy, r; };                     // círculo
+        const Mat *pm;                                    // puntos: su matriz (en el sitio de cx); el radio, en r
+        struct { const float *cob; int cw; };             // cobertura ya calculada (G_COB), fila a fila desde (x0, y0)
+    };
 } Geo;
-typedef struct { int32_t padre, prof; Geo g; } Recorte;
+_Static_assert(sizeof(Geo) == 64, "Geo");
+EN_LINEA const Caja *cajas_de(const Geo *g) { return g->v ? g->v : &g->una; }
+typedef struct { int32_t padre, prof, suma; Geo g; } Recorte;   // suma: celda de un mosaico sin huecos; en el borde se suma a sus vecinas, no las tapa
+typedef struct { Mat m, inv; double r[4]; } Celda;
 
 typedef struct { int x0, y0, w, h; float *p; } Capa;      // RGBA premultiplicado, en su sitio del lienzo
 enum { P_COLOR, P_CAPA, P_SOMBRA, P_PATRON, P_IMAGEN, P_GRUPO };
@@ -28,7 +36,7 @@ typedef struct { uint32_t geo; int32_t clip, pint, masc; float rgb[3], alfa; uin
 typedef struct { pdf_obj *grupo; Mat m; float fondo[3]; float *p; } Mascara;   // p: w*h, calculada al preparar
 
 typedef struct {
-    int w, h, nivel; size_t trabajo;
+    int w, h, nivel; size_t trabajo; const Celda *celda;   // celda: la que se está interpretando, si el mosaico no deja huecos
     VEC(Dib) d; VEC(Geo) g; VEC(Recorte) c; VEC(Pintura) p; VEC(Mascara) m;
     Geo *ajenas[65]; int najenas;                         // las geometrías que sacó cada hilo, donde las dejó (por_trozos)
 } Lista;
@@ -36,7 +44,7 @@ EN_LINEA Geo *geo_de(const Lista *L, const Dib *d) { return (d->lista ? L->ajena
 
 typedef struct Fuente Fuente;
 typedef struct Funcion Funcion;
-typedef struct { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *fich; size_t nfich; int prof;
+typedef struct Motor { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *fich; size_t nfich; int prof;
     VEC(fz_buffer *) bufs; VEC(pdf_obj *) objs; VEC(Fuente *) fuentes;
     VEC(struct Leido { int num; Lexico l; uint8_t *suelta; int64_t ns; }) leidos;
     VEC(struct Textura { int num, lado; uint64_t clave; pdf_obj *res; float *p; }) texturas;
@@ -44,6 +52,7 @@ typedef struct { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *f
     VEC(struct Bytes { int num; const uint8_t *p; size_t n; uint8_t *suelta; int64_t ns; }) bytes;
     VEC(struct Coste { int num; double c; }) costes;
     VEC(struct FunG { int num; Funcion *f; }) funs;
+    struct Motor *fijo;                                   // lo que sirve para otras páginas del documento (los formularios ya leídos), o NULL
     double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
 enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_TODAS = 255 };
 
@@ -54,7 +63,6 @@ const Lexico *contenido_de(Motor *M, pdf_obj *flujo);     // de un flujo o de un
 Mat matriz_de(Motor *M, pdf_obj *o);                      // una /Matrix, o la identidad
 double num_de(Motor *M, pdf_obj *o);                      // un número con toda su precisión
 void recorta_caja(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]);
-void recorta_junto(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]);   // la celda de un mosaico sin huecos: un pelo mayor, para que no se vea la junta
 void motor_suelta(Motor *M);
 // pinta.c
 void pinta(Motor *M, Lista *L, float *lienzo);            // lienzo: w*h*4, premultiplicado; pinta encima de lo que haya
