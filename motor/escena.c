@@ -158,7 +158,7 @@ typedef struct { int it; size_t io, iv, ip; } Sitio;      // una orden: tramo, o
 typedef struct {
     int suelto; uint8_t *let; Fuentes *nom;                             // suelto: en un hilo que no puede tocar MuPDF
     Motor *M; Lista *L; pdf_obj *res; Mat base; Gs g; VEC(Gs) pila;
-    VEC(uint8_t) c; VEC(Pt) p, pb; Pt a, ini;                 // path a medias, en píxeles
+    VEC(uint8_t) c; VEC(Pt) p, pb; Pt a, ini, ul;                 // path a medias, en píxeles
     int recorte, bt; Mat tm, tlm;
     VEC(Pt) q; VEC(struct Sub { size_t i, n; int cerrado; }) s;   // aplanado
     VEC(Seg) seg; VEC(Caja) caj;
@@ -697,6 +697,37 @@ static void con_objeto(Int *I, const char *nombre) {
     M->prof--;
 }
 
+// Trazos seguidos de longitud cero, en coordenadas de usuario.
+static void racha(Int *I, const float *p0, uint32_t n) {
+    Motor *M = I->M; Lista *L = I->L; Gs *g = &I->g; Pt a; const Racha R = {p0, n};
+    if (g->ng) FALLA("puntos con guiones");
+    if (g->cap != 1) return;                              // sin remate redondo: no pinta
+    const double esc = escala_de(g->m), r = (g->w > 0 ? g->w : 1 / esc) / 2;
+    if (fabs(hypot(g->m.a, g->m.b) - hypot(g->m.c, g->m.d)) > 1e-6 * esc || fabs(g->m.a * g->m.c + g->m.b * g->m.d) > 1e-6 * esc * esc || !(M->rutas & R_PUNTOS)) {
+        for (uint32_t k = 0; k < n; k++) { punto(I, p0[2 * k], p0[2 * k + 1], &a); I->seg.n = 0; disco(I, a, g->m, r); if (I->seg.n) { Geo G = geo_segs(I, G_NOCERO); dibuja(I, &G, 1); } }
+        return;
+    }
+    // Si lo último dibujado son puntos con el mismo estado, se añaden: mismo color opaco (Orden.mismo_color).
+    if (L->d.n && geo_de(L, &L->d.v[L->d.n - 1])->tipo == G_PUNTOS) {
+        Dib *d = &L->d.v[L->d.n - 1]; Geo *G = geo_de(L, d);
+        if (d->clip == g->clip && d->masc == g->masc && d->masc < 0 && d->pint < 0 && g->cs[1] != 9 && d->alfa == 1 && g->ca[1] == 1 && !d->modo && !g->modo && G->r == r * esc && !memcmp(G->pm, &g->m, sizeof(Mat)) && !memcmp(d->rgb, g->rgb[1], 12)) {
+            if (!(G->n & (G->n - 1))) { Racha *q = pide(&M->M, 2 * G->n * sizeof *q); memcpy(q, G->v, G->n * sizeof *q); G->v = q; }   // el sitio se dobla en cada potencia de dos
+            ((Racha *)(uintptr_t)G->v)[G->n++] = R; return;
+        }
+    }
+    Geo G = {.tipo = G_PUNTOS, .factor = 1, .n = 1, .v = guarda(M, &R, sizeof R), .pm = guarda(M, &g->m, sizeof(Mat))}; G.r = r * esc; caja_de(&G, 0, 0, L->w, L->h);
+    if (g->ca[1] < 1 || g->modo || g->masc >= 0 || g->cs[1] == 9) {   // con transparencia, cada punto se mezcla: uno a uno
+        if (n > 5000000) FALLA("demasiados puntos transparentes");
+        for (uint32_t k = 0; k < n; k++) { Racha u = {p0 + 2 * k, 1}; punto(I, u.p[0], u.p[1], &a); G.v = guarda(M, &u, sizeof u); caja_de(&G, a.x - G.r, a.y - G.r, a.x + G.r, a.y + G.r); G.tipo = G_CIRCULO; G.cx = a.x; G.cy = a.y; dibuja(I, &G, 1); }
+    } else dibuja(I, &G, 1);
+}
+// Un punto que el lector no ha visto como tal (partido entre dos tramos, o el primero de un tramo): si no entra en su racha, los dos trozos de
+// racha se mezclarían como si se pisaran al azar, y lo macizo dejaría ver el fondo.
+static int punto_suelto(Int *I) {
+    if (I->c.n != 2 || I->c.v[0] != 'm' || I->c.v[1] != 'l' || I->p.v[0].x != I->p.v[1].x || I->p.v[0].y != I->p.v[1].y || I->recorte || I->g.ng || I->g.cap != 1) return 0;
+    const float x = (float)I->ul.x, y = (float)I->ul.y; if ((double)x != I->ul.x || (double)y != I->ul.y) return 0;
+    I->c.n = I->p.n = 0; racha(I, guarda(I->M, (float[]){x, y}, 8), 1); return 1;
+}
 // ---- el bucle
 static void ejecuta_(Int *I, Sitio de, Sitio a_) {        // las órdenes desde `de` hasta antes de `a_`
     Motor *M = I->M; const Lexico *l = I->l; char nom[128]; Gs *g = &I->g; int marcas = 0;
@@ -709,7 +740,7 @@ static void ejecuta_(Int *I, Sitio de, Sitio a_) {        // las órdenes desde 
             if (o.txt) A = (Arg){l->t + (size_t)v[0], l->t + (size_t)v[1]};
             switch (o.op) {
             case O_m: PIDE(2); punto(I, v[0], v[1], &a); EMPUJA(&M->M, I->c) = 'm'; EMPUJA(&M->M, I->p) = a; I->a = I->ini = a; break;
-            case O_l: PIDE(2); if (!I->c.n) FALLA("path sin empezar"); punto(I, v[0], v[1], &a); EMPUJA(&M->M, I->c) = 'l'; EMPUJA(&M->M, I->p) = a; I->a = a; break;
+            case O_l: PIDE(2); if (!I->c.n) FALLA("path sin empezar"); punto(I, v[0], v[1], &a); EMPUJA(&M->M, I->c) = 'l'; EMPUJA(&M->M, I->p) = a; I->a = a; I->ul = (Pt){v[0], v[1]}; break;
             case O_c: case O_v: case O_y: {
                 PIDE(o.op == O_c ? 6 : 4); if (!I->c.n) FALLA("path sin empezar");
                 Pt q[3];
@@ -729,35 +760,10 @@ static void ejecuta_(Int *I, Sitio de, Sitio a_) {        // las órdenes desde 
             case O_f: acaba(I, 1, 0, 0); break;
             case O_fx: acaba(I, 1, 0, 1); break;
             case O_s: if (I->c.n) EMPUJA(&M->M, I->c) = 'h'; /* sigue */ __attribute__((fallthrough));
-            case O_S: acaba(I, 0, 1, 0); break;
+            case O_S: if (o.op == O_s || !punto_suelto(I)) acaba(I, 0, 1, 0); break;
             case O_b: case O_bx: if (I->c.n) EMPUJA(&M->M, I->c) = 'h'; __attribute__((fallthrough));
             case O_B: case O_Bx: acaba(I, 1, 1, o.op == O_bx || o.op == O_Bx); break;
-            case O_PUNTOS: {
-                const float *p0 = pt; pt += 2 * (size_t)o.n;
-                if (I->c.n) FALLA("puntos en medio de un path");
-                if (g->ng) FALLA("puntos con guiones");
-                if (g->cap != 1) break;                   // de longitud cero y sin remate redondo: no pinta
-                const double esc = escala_de(g->m), r = (g->w > 0 ? g->w : 1 / esc) / 2;
-                if (fabs(hypot(g->m.a, g->m.b) - hypot(g->m.c, g->m.d)) > 1e-6 * esc || fabs(g->m.a * g->m.c + g->m.b * g->m.d) > 1e-6 * esc * esc || !(M->rutas & R_PUNTOS)) {
-                    for (uint32_t k = 0; k < o.n; k++) { punto(I, p0[2 * k], p0[2 * k + 1], &a); I->seg.n = 0; Mat lin = g->m; disco(I, a, lin, r); if (I->seg.n) { Geo G = geo_segs(I, G_NOCERO); dibuja(I, &G, 1); } }
-                    break;
-                }
-                Lista *L = I->L; Racha R = {p0, o.n};
-                // Si lo último dibujado son puntos con el mismo estado, se añaden: mismo color opaco (Orden.mismo_color).
-                if (L->d.n && geo_de(L, &L->d.v[L->d.n - 1])->tipo == G_PUNTOS) {
-                    Dib *d = &L->d.v[L->d.n - 1]; Geo *G = geo_de(L, d);
-                    if (d->clip == g->clip && d->masc == g->masc && d->masc < 0 && d->pint < 0 && g->cs[1] != 9 && d->alfa == 1 && g->ca[1] == 1 && !d->modo && !g->modo && G->r == r * esc && !memcmp(G->pm, &g->m, sizeof(Mat)) && !memcmp(d->rgb, g->rgb[1], 12)) {
-                        Racha *n = pide(&M->M, (G->n + 1) * sizeof *n); if (G->n > 65536) FALLA("demasiadas rachas de puntos");
-                        memcpy(n, G->v, G->n * sizeof *n); n[G->n++] = R; G->v = n; break;
-                    }
-                }
-                Geo G = {.tipo = G_PUNTOS, .factor = 1, .n = 1, .v = guarda(M, &R, sizeof R), .pm = guarda(M, &g->m, sizeof(Mat))}; G.r = r * esc; caja_de(&G, 0, 0, L->w, L->h);
-                if (g->ca[1] < 1 || g->modo || g->masc >= 0 || g->cs[1] == 9) {   // con transparencia, cada punto se mezcla: uno a uno
-                    if (o.n > 5000000) FALLA("demasiados puntos transparentes");
-                    for (uint32_t k = 0; k < o.n; k++) { Racha u = {p0 + 2 * k, 1}; punto(I, u.p[0], u.p[1], &a); G.v = guarda(M, &u, sizeof u); caja_de(&G, a.x - G.r, a.y - G.r, a.x + G.r, a.y + G.r); G.tipo = G_CIRCULO; G.cx = a.x; G.cy = a.y; dibuja(I, &G, 1); }
-                } else dibuja(I, &G, 1);
-                break;
-            }
+            case O_PUNTOS: { const float *p0 = pt; pt += 2 * (size_t)o.n; if (I->c.n) FALLA("puntos en medio de un path"); racha(I, p0, o.n); break; }
             case O_q: PIDE(0); if (I->pila.n > 100000) FALLA("demasiados q"); EMPUJA(&M->M, I->pila) = *g; break;
             case O_Q: PIDE(0); if (!I->pila.n) FALLA("Q de más"); *g = I->pila.v[--I->pila.n]; break;
             case O_cm: PIDE(6); g->m = por((Mat){v[0], v[1], v[2], v[3], v[4], v[5]}, g->m); break;

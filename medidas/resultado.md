@@ -6,6 +6,8 @@ máquina; GoodhartPDF, KriptaPDF y Teseo no se han medido.
 
 ## Tiempos (semilla 777001, página a 1000 px, ms)
 
+**De la versión `d5a02ec`.** La rama `bloques` es más rápida en abismo, helipuerto y pergamino, pero falta medirla con la máquina libre.
+
 Lema: tomas alternadas, un proceso por toma, 9 o más; todas en `tiempos.jsonl`. MuPDF: **una sola toma**, sirve para el orden de magnitud.
 
 | Prueba | Lema, mínimo | Lema, mediana | MuPDF aquí | Objetivo del plan (M1 Pro) |
@@ -36,12 +38,14 @@ Diferencia media con la respuesta calculada, de 0 a 255; nota = 1 − dif/16. Ab
 
 | Semilla | Fidelidad | Peor caso |
 |---|---|---|
-| 777001 | 0,9581 | ovillo, 5,019 |
+| 777001 | **0,9610** con la rama `bloques`; 0,9581 antes | ovillo, 5,019 |
 | 900001 (reservada) | 0,9541 | ovillo, 6,178 |
 | 900002 (reservada) | 0,9550 | ovillo, 6,028 |
 | 900003 (reservada) | 0,9608 | ovillo, 4,906 |
 | 900004 (reservada) | 0,9521 | ovillo, 6,832 |
 | 900005 (reservada) | 0,9556 | ovillo, 6,437 |
+
+Lo que sube en `bloques`: helipuerto, 0,416 → 0,009, y babel p. 2, 0,848 → 0,597. Las reservadas no se han repetido con ella.
 
 Las reservadas se midieron con `fa4e053`. El arreglo posterior del lector de números no cambia ni un byte de los 14 dibujos de la semilla 777001.
 

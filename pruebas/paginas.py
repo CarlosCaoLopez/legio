@@ -5,9 +5,10 @@
 
 - Árboles de páginas con /Count falso, nodos sin /Type o /Parent cambiado: cada página es la que da MuPDF.
 - Un mismo formulario en muchas páginas, con otros recursos y otra matriz: igual en un proceso que página a página.
+- Un contenido largo, que se lee en trozos: el mismo dibujo con cualquier número de hilos.
 - Una página con imágenes que va a la reserva: el mismo dibujo en todas las pasadas y con un hilo.
 """
-import hashlib, os, subprocess, sys, tempfile, zlib
+import hashlib, os, random, subprocess, sys, tempfile, zlib
 AQUI = os.path.dirname(os.path.abspath(__file__)); BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(AQUI, '../lema'))
 
 
@@ -55,6 +56,16 @@ def imagenes():
     o[5] = flujo('/Type/XObject/Subtype/Image/Width 64/Height 64/BitsPerComponent 8/ColorSpace/DeviceGray/Decode[1 0]/Interpolate true', x); return monta(o), 1
 
 
+def una(c): return monta({1: '<</Type/Catalog/Pages 2 0 R>>', 2: '<</Type/Pages/Kids[3 0 R]/Count 1>>', 3: '<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 400]/Contents 4 0 R>>', 4: flujo('', c.encode())})
+def largos():
+    """Contenidos de varios megas, que se leen en trozos según los hilos: ningún corte se puede notar."""
+    R = random.Random(4); pt = lambda: f'{R.uniform(100, 300):.2f} {R.uniform(100, 300):.2f}'
+    ps = ''.join(f'{x} {y} m {x} {y} l S\n' for _ in range(3) for x, y in ((100 + i % 800 / 4, 100 + i // 800 / 4) for i in range(120000)))   # macizo, en cuartos: exactos en float
+    yield 'puntos', '1 J 3 w .1 .4 .2 RG\n' + ps
+    yield 'piezas-del-mismo-color', '.1 .2 .7 rg\n' + ''.join(f'{x:.3f} {y:.3f} .73 .61 re f\n' for x, y in ((50 + i % 400 * .73, 50 + i // 400 * .61) for i in range(190000)))
+    yield 'lineas', '.4 w ' + ''.join(f'{R.random():.2f} 0 0 RG {pt()} m {pt()} l S\n' for _ in range(90000))
+
+
 def cual(d): return round(d[-3 * 100 * 200 + 300] / 25.5)      # el rojo de un píxel dice qué página es
 def dibuja(f, pags, t, lado=200, firma=lambda d: hashlib.md5(d).hexdigest(), **env):
     for g in os.listdir(t):
@@ -82,4 +93,7 @@ with tempfile.TemporaryDirectory() as t:
     dice('formulario repetido', v == solas == w[::-1] and len(set(v)) == n and None not in v and not (c or c2))
     d, n = imagenes(); open(f, 'wb').write(d); vs = [dibuja(f, [1], t, 1000) for _ in range(8)] + [dibuja(f, [1], t, 1000, MOTOR_HILOS='1')]
     dice('reserva con imágenes', len({x[0][0] for x in vs}) == 1 and vs[0][0][0] is not None and not any(x[1] for x in vs), f'{len({x[0][0] for x in vs})} dibujos en 9 pasadas')
+    for n, c in largos():
+        open(f, 'wb').write(una(c)); vs = [dibuja(f, [1], t, 700, MOTOR_HILOS=str(h)) for h in (1, 3, 16, 16)]
+        dice('largo: ' + n, len({x[0][0] for x in vs}) == 1 and vs[0][0][0] is not None and not any(x[1] for x in vs), f'{len(c) / 1e6:.1f} MB, {len({x[0][0] for x in vs})} dibujos con 1, 3 y 16 hilos')
 print(f'{mal} mal'); sys.exit(mal > 0)
