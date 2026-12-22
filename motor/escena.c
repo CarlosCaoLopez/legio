@@ -142,7 +142,10 @@ typedef struct {
     float ca[2]; uint8_t modo; int32_t masc, clip;
     Fuente *f; double cuerpo, tc, tw, tz, tl, ts; int tr;
 } Gs;
+typedef struct { int n; struct { char nom[64]; Fuente *f; } v[32]; } Fuentes;   // las que ya se han buscado por su nombre en estos recursos
+typedef struct { int it; size_t io, iv, ip; } Sitio;      // una orden: tramo, orden, y por dónde van sus números y sus puntos
 typedef struct {
+    int suelto; uint8_t *let; Fuentes *nom;                             // suelto: en un hilo que no puede tocar MuPDF
     Motor *M; Lista *L; pdf_obj *res; Mat base; Gs g; VEC(Gs) pila;
     VEC(uint8_t) c; VEC(Pt) p; Pt a, ini;                 // path a medias, en píxeles
     int recorte, bt; Mat tm, tlm;
@@ -412,6 +415,16 @@ void recorta_junto(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]) 
     const double e = 0.5 / dmax(hypot(m.a, m.b), 1e-300), f = 0.5 / dmax(hypot(m.c, m.d), 1e-300);
     recorta_caja(M, L, clip, m, (const double[4]){r[0] - e, r[1] - f, r[2] + e, r[3] + f});
 }
+static Fuente *fuente_de(Int *I, const char *nom) {
+    Motor *M = I->M; Fuentes *N = I->nom;
+    for (int i = 0; N && i < N->n; i++) if (!strcmp(N->v[i].nom, nom)) return N->v[i].f;
+    if (I->suelto) FALLA("fuente sin buscar");
+    Fuente *f = fuente(M, I->res, nom);
+    if (N && N->n < 32 && strlen(nom) < 64) { strcpy(N->v[N->n].nom, nom); N->v[N->n++].f = f; }
+    return f;
+}
+enum { LETRAS = 1 << 20 };
+static uint8_t *letras(Int *I) { return I->let ? I->let : (I->let = pide(&I->M->M, LETRAS)); }   // solo si hay texto: en 16 hilos, estrenarlo siempre cuesta 3 ms
 static void punto(Int *I, double x, double y, Pt *p) { aplica(&I->g.m, x, y, &p->x, &p->y); }
 static void acaba(Int *I, int rel, int tra, int parimpar) {
     Geo g; int hay = -1;
@@ -481,6 +494,7 @@ static void escribe(Int *I, const uint8_t *b, size_t n) {
         const int corto = k == 1 && cod < 256;
         if (corto && F->uno[cod].hay) G = &F->uno[cod];
         else {
+            if (I->suelto) FALLA("glifo sin sacar");
             const int cid = pdf_lookup_cmap(F->f->encoding, cod); if (cid < 0) FALLA("código sin glifo");
             const int gid = pdf_font_cid_to_gid(ctx, F->f, cid); if (gid < 0) FALLA("código sin glifo");
             if (corto) saca_glifo(M, F, gid, cid, G = &F->uno[cod]);
@@ -551,6 +565,7 @@ static void pon_cs(Int *I, int t, const char *n) {
     Motor *M = I->M; Gs *g = &I->g; g->patron[t] = -1; g->rgb[t][0] = g->rgb[t][1] = g->rgb[t][2] = 0;
     g->cs[t] = !strcmp(n, "DeviceRGB") ? 3 : !strcmp(n, "DeviceGray") ? 1 : !strcmp(n, "Pattern") ? 9 : 0;
     if (!g->cs[t]) FALLA("espacio de color");
+    if (I->suelto) return;                                // lo de abajo ya se miró antes de repartir
     pdf_obj *cs = da(M, I->res, "ColorSpace");             // un /DefaultRGB cambia lo que significan los de dispositivo
     if (cs && (da(M, cs, "DefaultRGB") || da(M, cs, "DefaultGray"))) FALLA("espacio de color por defecto");
 }
@@ -571,6 +586,7 @@ static int solo_normal(Motor *M, pdf_obj *res) {          // ¿ningún estado gr
     for (int i = 0, n = pdf_dict_len(ctx, e); i < n; i++) { pdf_obj *b = da(M, pdf_dict_get_val(ctx, e, i), "BM"); if (b && !pdf_name_eq(ctx, b, PDF_NAME(Normal))) return 0; }
     return pdf_dict_len(ctx, da(M, res, "XObject")) == 0;
 }
+static void ejecuta_todo(Int *I);
 static void con_objeto(Int *I, const char *nombre) {
     Motor *M = I->M; fz_context *ctx = M->ctx; pdf_obj *o = pdf_dict_gets(ctx, da(M, I->res, "XObject"), nombre);
     if (!pdf_is_stream(ctx, o) || da(M, o, "OC")) FALLA("XObject que no conoce");
@@ -606,22 +622,22 @@ static void con_objeto(Int *I, const char *nombre) {
     if (M->gasto > 2e8) FALLA("demasiado trabajo");
     // Sin grupo: sus órdenes, aquí mismo y con el estado que hay.
     Int J = *I; J.res = res; J.base = m; J.g.m = m; memset(&J.pila, 0, sizeof J.pila); memset(&J.c, 0, sizeof J.c); memset(&J.p, 0, sizeof J.p);
-    memset(&J.q, 0, sizeof J.q); memset(&J.s, 0, sizeof J.s); memset(&J.seg, 0, sizeof J.seg); memset(&J.caj, 0, sizeof J.caj); J.recorte = J.bt = 0; J.l = l;
+    memset(&J.q, 0, sizeof J.q); memset(&J.s, 0, sizeof J.s); memset(&J.seg, 0, sizeof J.seg); memset(&J.caj, 0, sizeof J.caj); J.recorte = J.bt = 0; J.l = l; J.nom = NULL;
     double r[4]; pdf_obj *bb = da(M, o, "BBox"); if (pdf_array_len(ctx, bb) != 4) FALLA("formulario sin caja");
     for (int i = 0; i < 4; i++) r[i] = num_de(M, pdf_array_get(ctx, bb, i));
     recorta_caja(M, J.L, &J.g.clip, m, r);
-    extern void ejecuta_(void *); ejecuta_(&J);
+    ejecuta_todo(&J);
     M->prof--;
 }
-void ejecuta_(void *v);
 
 // ---- el bucle
-void ejecuta_(void *vi) {
-    Int *I = vi; Motor *M = I->M; const Lexico *l = I->l; char nom[128]; Gs *g = &I->g; int marcas = 0;
+static void ejecuta_(Int *I, Sitio de, Sitio a_) {        // las órdenes desde `de` hasta antes de `a_`
+    Motor *M = I->M; const Lexico *l = I->l; char nom[128]; Gs *g = &I->g; int marcas = 0;
     #define PIDE(k) if (o.txt || o.n != (k)) FALLA("operandos")
-    for (int it = 0; it < l->ntr; it++) {
-        const Tramo *T = &l->tr[it]; const double *v = T->num; const float *pt = T->pt;
-        for (size_t io = 0; io < T->no; io++) {
+    for (int it = de.it; it < l->ntr && it <= a_.it; it++) {
+        const Tramo *T = &l->tr[it]; const int pri = it == de.it; const double *v = T->num + (pri ? de.iv : 0); const float *pt = T->pt + (pri ? de.ip : 0);
+        const size_t hasta = it == a_.it ? a_.io : T->no;
+        for (size_t io = pri ? de.io : 0; io < hasta; io++) {
             const Orden o = T->o[io]; Pt a; Arg A = {0};
             if (o.txt) A = (Arg){l->t + (size_t)v[0], l->t + (size_t)v[1]};
             switch (o.op) {
@@ -661,8 +677,8 @@ void ejecuta_(void *vi) {
                 }
                 Lista *L = I->L; Racha R = {p0, o.n};
                 // Si lo último dibujado son puntos con el mismo estado, se añaden: mismo color opaco (Orden.mismo_color).
-                if (L->d.n && L->g.v[L->d.v[L->d.n - 1].geo].tipo == G_PUNTOS) {
-                    Dib *d = &L->d.v[L->d.n - 1]; Geo *G = &L->g.v[d->geo];
+                if (L->d.n && geo_de(L, &L->d.v[L->d.n - 1])->tipo == G_PUNTOS) {
+                    Dib *d = &L->d.v[L->d.n - 1]; Geo *G = geo_de(L, d);
                     if (d->clip == g->clip && d->masc == g->masc && d->masc < 0 && d->pint < 0 && g->cs[1] != 9 && d->alfa == 1 && g->ca[1] == 1 && !d->modo && !g->modo && G->r == r * esc && !memcmp(&G->m, &g->m, sizeof(Mat)) && !memcmp(d->rgb, g->rgb[1], 12)) {
                         Racha *n = pide(&M->M, (G->n + 1) * sizeof *n); if (G->n > 65536) FALLA("demasiadas rachas de puntos");
                         memcpy(n, G->v, G->n * sizeof *n); n[G->n++] = R; G->v = n; break;
@@ -712,7 +728,7 @@ void ejecuta_(void *vi) {
             case O_Td: case O_TD: PIDE(2); if (o.op == O_TD) g->tl = -v[1]; I->tm = I->tlm = por((Mat){1, 0, 0, 1, v[0], v[1]}, I->tlm); break;
             case O_Tm: PIDE(6); I->tm = I->tlm = (Mat){v[0], v[1], v[2], v[3], v[4], v[5]}; break;
             case O_Tx: I->tm = I->tlm = por((Mat){1, 0, 0, 1, 0, -g->tl}, I->tlm); break;
-            case O_Tf: arg_nombre(M, &A, nom); g->cuerpo = arg_num(M, &A); g->f = fuente(M, I->res, nom); break;
+            case O_Tf: arg_nombre(M, &A, nom); g->cuerpo = arg_num(M, &A); g->f = fuente_de(I, nom); break;
             case O_Tc: PIDE(1); g->tc = v[0]; break;
             case O_Tw: PIDE(1); g->tw = v[0]; break;
             case O_Tz: PIDE(1); g->tz = v[0] / 100; break;
@@ -720,15 +736,15 @@ void ejecuta_(void *vi) {
             case O_Tr: PIDE(1); g->tr = entero(v[0], 0, 7); break;
             case O_Ts: PIDE(1); g->ts = v[0]; break;
             case O_Tq: case O_Tj: {
-                static uint8_t b[1 << 20]; if (!o.txt) FALLA("operandos");
+                uint8_t *const b = letras(I); if (!o.txt) FALLA("operandos");
                 if (o.op == O_Tq) I->tm = I->tlm = por((Mat){1, 0, 0, 1, 0, -g->tl}, I->tlm);
-                const size_t n = arg_cadena(M, &A, b, sizeof b); escribe(I, b, n); break;
+                const size_t n = arg_cadena(M, &A, b, LETRAS); escribe(I, b, n); break;
             }
             case O_TJ: {
-                static uint8_t b[1 << 20]; if (!o.txt) FALLA("operandos"); blancos(&A); if (A.p >= A.fin || *A.p++ != '[') FALLA("TJ raro");
+                uint8_t *const b = letras(I); if (!o.txt) FALLA("operandos"); blancos(&A); if (A.p >= A.fin || *A.p++ != '[') FALLA("TJ raro");
                 for (;;) {
                     blancos(&A); if (A.p >= A.fin) FALLA("TJ raro"); if (*A.p == ']') break;
-                    if (*A.p == '(' || *A.p == '<') { const size_t n = arg_cadena(M, &A, b, sizeof b); escribe(I, b, n); }
+                    if (*A.p == '(' || *A.p == '<') { const size_t n = arg_cadena(M, &A, b, LETRAS); escribe(I, b, n); }
                     else { const double k = arg_num(M, &A); I->tm = por((Mat){1, 0, 0, 1, -k / 1000 * g->cuerpo * g->tz, 0}, I->tm); }
                 }
                 break;
@@ -743,6 +759,144 @@ void ejecuta_(void *vi) {
             if (o.op == O_PUNTOS) v -= o.n;
         }
     }
+}
+
+// ---- contenidos grandes, por trozos
+// El estado al empezar un trozo depende de todo lo anterior. Cada hilo RESUME su trozo: cuántos niveles de `q` de fuera cierra
+// y qué órdenes de estado sobreviven (las que un `Q` no deshace ni otra pisa). Ejecutar solo esas, en serie y con el intérprete
+// de siempre, da el estado exacto de entrada de cada trozo (Trozos.resume_ok y Trozos.nivel). Luego cada hilo interpreta el suyo.
+// Lo que un hilo no puede hacer (buscar una fuente, sacar un glifo) hace fallar ese trozo, y ese se repite en el hilo principal.
+#include <setjmp.h>
+enum { H_w, H_J, H_j, H_M, H_d, H_Tf, H_Tc, H_Tw, H_Tz, H_TL, H_Tr, H_Ts, H_cs, H_CS, H_sc, H_SC, HUECOS };
+typedef struct { Sitio h[HUECOS]; uint32_t hay; size_t cm0; } Nivel_;   // de un nivel de la pila: la última orden de cada clase
+typedef struct { Sitio ini, fin; int mal, hecho, hilo; const char *por; size_t quita, nn, ncm, pinta; Nivel_ *n; Sitio *cm; Gs g, *pila; size_t np, d0, d1; } Trozo;
+typedef struct { Motor M; Lista L; Int I; jmp_buf salto; } Peon;
+typedef struct { Int *I; const Lexico *l; Sitio *corte; Trozo *t; int *pend; Peon *peon; Dib *d; size_t *base; } Faena;
+enum { NIVELES = 128, CMS = 1024, HONDO = 1000 };
+
+static int hueco_de(int op) {
+    switch (op) {
+    case O_w: return H_w; case O_J: return H_J; case O_j: return H_j; case O_M: return H_M; case O_d: return H_d; case O_Tf: return H_Tf;
+    case O_Tc: return H_Tc; case O_Tw: return H_Tw; case O_Tz: return H_Tz; case O_TL: case O_TD: return H_TL; case O_Tr: return H_Tr; case O_Ts: return H_Ts;
+    case O_cs: case O_g: case O_rg: return H_cs; case O_CS: case O_G: case O_RG: return H_CS;
+    case O_sc: case O_scn: return H_sc; case O_SC: case O_SCN: return H_SC;
+    }
+    return -1;
+}
+EN_LINEA void sigue(Sitio *s, const Orden *o) { s->io++; s->iv += o->txt ? 2 : o->op == O_PUNTOS ? 0 : o->n; if (o->op == O_PUNTOS) s->ip += 2 * (size_t)o->n; }
+static void corta(void *c, int i, int h) {                // el primer sitio del tramo donde no parece haber un path ni un texto a medias
+    Faena *F = c; const Tramo *T = &F->l->tr[i]; Sitio s = {i, 0, 0, 0}; (void)h;
+    while (s.io < T->no) { const Orden *o = &T->o[s.io]; sigue(&s, o); if (o->op == O_ET || (o->op >= O_n && o->op <= O_bx)) { F->corte[i] = s; return; } }
+    F->corte[i].it = -1;
+}
+static void resume_trozo(void *c, int i, int h) {
+    Faena *F = c; Trozo *t = &F->t[i]; (void)h; Nivel_ *n = &t->n[0]; n->hay = 0; n->cm0 = 0; t->nn = 1;
+    for (int it = t->ini.it; it < F->l->ntr && it <= t->fin.it; it++) {
+        const Tramo *T = &F->l->tr[it]; Sitio s = it == t->ini.it ? t->ini : (Sitio){it, 0, 0, 0}; const size_t hasta = it == t->fin.it ? t->fin.io : T->no;
+        while (s.io < hasta) {
+            const Orden *o = &T->o[s.io]; const Sitio aqui = s; sigue(&s, o);
+            const int op = o->op, u = hueco_de(op); t->pinta += (op >= O_f && op <= O_bx) || op == O_Tj || op == O_TJ;
+            if (u >= 0) {
+                if ((u == H_sc || u == H_SC) && o->txt) goto mal;                     // un patrón: lo busca MuPDF
+                n->h[u] = aqui; n->hay |= 1u << u; if (u == H_cs || u == H_CS) n->hay &= ~(1u << (u + 2));   // elegir espacio quita el color
+            } else if (op == O_cm) { if (t->ncm >= CMS) goto mal; t->cm[t->ncm++] = aqui; }
+            else if (op == O_q) { if (t->nn >= NIVELES) goto mal; n = &t->n[t->nn++]; n->hay = 0; n->cm0 = t->ncm; }
+            else if (op == O_Q) {
+                if (t->nn > 1) { t->ncm = n->cm0; t->nn--; n--; }
+                else { t->quita++; t->ncm = 0; n->hay = 0; }
+            } else if (op == O_W || op == O_Wx || op == O_gs || op == O_Do || op == O_sh || op == O_PUNTOS || op == O_OTRO) goto mal;
+        }
+    }
+    return;
+mal: t->mal = 1; t->por = t->nn >= NIVELES || t->ncm >= CMS ? "estado demasiado largo" : "orden que no se reparte";
+}
+static _Noreturn void lanza_peon(void *q, const char *m) { (void)m; longjmp(((Peon *)q)->salto, 1); }
+static void faena(Faena *F, Peon *P, Trozo *t, int h) {   // interpreta un trozo entero en la lista de P
+    Int *I = &P->I; t->hilo = h; t->d0 = P->L.d.n; I->g = t->g; I->pila.n = 0; I->c.n = I->p.n = 0; I->recorte = I->bt = 0;
+    for (size_t k = 0; k < t->np; k++) EMPUJA(&P->M.M, I->pila) = t->pila[k];
+    ejecuta_(I, t->ini, t->fin);
+    t->d1 = P->L.d.n; t->hecho = 1;
+    if (t->fin.it < F->l->ntr && (I->c.n || I->bt || I->recorte)) t->mal = 1;          // el siguiente supuso lo que no era
+}
+static void en_hilo(void *c, int i, int h) {
+    Faena *F = c; Trozo *t = &F->t[F->pend[i]]; Peon *P = &F->peon[h]; const size_t nd = P->L.d.n, ng = P->L.g.n;
+    if (!setjmp(P->salto)) faena(F, P, t, h);
+    else { P->L.d.n = nd; P->L.g.n = ng; }
+}
+static void junta(void *c, int i, int h) {
+    Faena *F = c; const Trozo *t = &F->t[i]; const Lista *L = &F->peon[t->hilo].L; const size_t n = t->d1 - t->d0, b = F->base[i]; (void)h;
+    if (!n) return;
+    memcpy(F->d + b, L->d.v + t->d0, n * sizeof(Dib));
+    for (size_t k = 0; k < n; k++) F->d[b + k].lista = (uint8_t)(t->hilo + 1);
+}
+static void vector(Peon *P, size_t n) {                   // sitio de sobra para sus dibujos: crecer copiando estrena el doble de memoria
+    if (n > 20000000) return;
+    Memoria *m = &P->M.M; P->L.d.v = pide(m, n * sizeof(Dib)); P->L.g.v = pide(m, n * sizeof(Geo)); P->L.d.cap = P->L.g.cap = n;
+}
+static int por_trozos(Int *I) {
+    Motor *M = I->M; const Lexico *l = I->l; Lista *L = I->L; const int nh = hilos_cuantos();
+    if (!(M->rutas & R_TROZOS) || nh == 1 || l->ntr < 8 || I->bt || I->c.n || L->najenas) return 0;
+    pdf_obj *cs = da(M, I->res, "ColorSpace"); if (cs && (da(M, cs, "DefaultRGB") || da(M, cs, "DefaultGray"))) return 0;
+    const double t0 = ahora_s();
+    Faena F = {.I = I, .l = l}; Memoria *mm = &M->M; F.corte = pide(mm, (size_t)l->ntr * sizeof(Sitio));
+    reparte(l->ntr, corta, &F);
+    F.t = pide0(mm, ((size_t)l->ntr + 1) * sizeof(Trozo)); int n = 1;
+    for (int i = 1; i < l->ntr; i++) if (F.corte[i].it >= 0) { F.t[n - 1].fin = F.t[n].ini = F.corte[i]; n++; }
+    F.t[n - 1].fin = (Sitio){l->ntr, 0, 0, 0};
+    if (n < 4) return 0;
+    for (int i = 0; i < n; i++) { F.t[i].n = pide(mm, NIVELES * sizeof(Nivel_)); F.t[i].cm = pide(mm, CMS * sizeof(Sitio)); }
+    reparte(n, resume_trozo, &F);
+    // El estado de entrada de cada trozo, y de la pila solo lo que ese trozo va a cerrar.
+    Fuentes nom = {0}; Int E = *I; E.nom = &nom; memset(&E.pila, 0, sizeof E.pila); for (size_t k = 0; k < I->pila.n; k++) EMPUJA(mm, E.pila) = I->pila.v[k];
+    const int todos = n; const Sitio final = {l->ntr, 0, 0, 0}; Sitio resto = final;   // desde el primero que no se puede repartir, en serie
+    for (int i = 0; i < n; i++) if (F.t[i].mal) { cronica("  en serie desde el trozo %d de %d: %s", i, n, F.t[i].por); resto = F.t[i].ini; n = i; }
+    if (n < 4) return 0;
+    for (int i = 0; i < n; i++) {
+        Trozo *t = &F.t[i]; if (t->quita > E.pila.n || t->quita > HONDO) return 0;
+        t->g = E.g; t->np = t->quita; t->pila = pide(mm, (t->np + 1) * sizeof(Gs)); if (t->np) memcpy(t->pila, E.pila.v + E.pila.n - t->np, t->np * sizeof(Gs));
+        if (t->quita) { E.pila.n -= t->quita; E.g = E.pila.v[E.pila.n]; }
+        for (size_t k = 0; k < t->nn; k++) {
+            const Nivel_ *q = &t->n[k]; const size_t cm1 = k + 1 < t->nn ? q[1].cm0 : t->ncm;
+            if (k) { if (E.pila.n > 100000) return 0; EMPUJA(mm, E.pila) = E.g; }
+            for (size_t j = q->cm0; j < cm1; j++) { Sitio b = t->cm[j]; b.io++; ejecuta_(&E, t->cm[j], b); }
+            for (int u = 0; u < HUECOS; u++) if (q->hay >> u & 1) { Sitio b = q->h[u]; b.io++; ejecuta_(&E, q->h[u], b); }
+        }
+    }
+    const double t1 = ahora_s(); size_t pintan = 0; for (int i = 0; i < n; i++) pintan += F.t[i].pinta;
+    atomic_size_t gastado; atomic_init(&gastado, 0);
+    F.peon = pide0(mm, (size_t)(nh + 1) * sizeof(Peon)); F.pend = pide(mm, (size_t)n * sizeof(int)); int np = n, vueltas = 0, bien = 1;
+    for (int h = 0; h <= nh; h++) {                       // el último es el hilo principal, con la memoria de la página y sus fallos de verdad
+        Peon *P = &F.peon[h]; P->M = *M; P->L = (Lista){.w = L->w, .h = L->h, .nivel = L->nivel}; P->I = *I; P->I.nom = &nom; P->I.let = NULL; memset(&P->I.pila, 0, sizeof P->I.pila);
+        P->I.M = &P->M; P->I.L = &P->L; P->M.M.lista = NULL; P->M.M.p = P->M.M.fin = NULL; P->M.M.total = 0; P->M.M.paso = 32u << 20;
+        if (h < nh) { P->I.suelto = 1; P->M.M.comun = &gastado; P->M.M.lanza = lanza_peon; P->M.M.quien = P; vector(P, pintan / (size_t)nh * 3 + 1024); }
+        else P->I.M = M;
+    }
+    F.pend[0] = 0; int k = 1;                             // primero los que ocupan varios tramos: si no, el último en acabar iría solo
+    for (int i = 1; i < n; i++) if (F.t[i].fin.it - F.t[i].ini.it > 2) F.pend[k++] = i;
+    for (int i = 1; i < n; i++) if (F.t[i].fin.it - F.t[i].ini.it <= 2) F.pend[k++] = i;
+    while (np && bien) {                                  // el primero que falta, aquí: deja sacados los glifos que faltaban; los demás, a la vez
+        faena(&F, &F.peon[nh], &F.t[F.pend[0]], nh); np--; memmove(F.pend, F.pend + 1, (size_t)np * sizeof(int));
+        if (vueltas++ < 24) { atomic_store(&gastado, mm->total); reparte(np, en_hilo, &F); for (int h = 0; h < nh; h++) hereda(mm, &F.peon[h].M.M); }   // ya, por si aquí falla algo de verdad
+        int q = 0; for (int i = 0; i < np; i++) if (!F.t[F.pend[i]].hecho) F.pend[q++] = F.pend[i];
+        np = q; for (int i = 0; i < n; i++) bien &= !F.t[i].mal;
+    }
+    if (!bien) { cronica("  interpretar en serie: un trozo no acaba donde se suponía"); return 0; }
+    const double t2 = ahora_s();
+    F.base = pide(mm, (size_t)n * sizeof(size_t)); size_t tot = L->d.n; for (int i = 0; i < n; i++) { F.base[i] = tot; tot += F.t[i].d1 - F.t[i].d0; }
+    if (tot > 200000000) FALLA("demasiados dibujos");
+    F.d = pide(mm, (tot + 1) * sizeof(Dib));
+    if (L->d.n) memcpy(F.d, L->d.v, L->d.n * sizeof(Dib));
+    reparte(n, junta, &F);
+    L->d.v = F.d; L->d.n = tot; L->d.cap = tot + 1; L->najenas = nh + 1;
+    for (int h = 0; h <= nh; h++) { L->trabajo += F.peon[h].L.trabajo; L->ajenas[h] = F.peon[h].L.g.v; }
+    if (n < todos) { E.L = L; ejecuta_(&E, resto, final); }
+    cronica("  interpretar en %d trozos: estado %.1f, trozos %.1f (%d vueltas), juntar y resto %.1f ms", n, (t1 - t0) * 1e3, (t2 - t1) * 1e3, vueltas, (ahora_s() - t2) * 1e3);
+    return 1;
+}
+static void ejecuta_todo(Int *I) {
+    if (por_trozos(I)) return;
+    Fuentes nom = {0}; I->nom = &nom;
+    ejecuta_(I, (Sitio){0, 0, 0, 0}, (Sitio){I->l->ntr, 0, 0, 0});
 }
 void motor_suelta(Motor *M) {
     for (size_t i = 0; i < M->objs.n; i++) pdf_drop_obj(M->ctx, M->objs.v[i]);
@@ -765,5 +919,5 @@ void interpreta(Motor *M, Lista *L, const Lexico *l, pdf_obj *res, Mat m, const 
     if (gs) { I.g = *(const Gs *)gs; I.g.m = m; I.g.patron[0] = I.g.patron[1] = I.g.masc = -1; I.g.ca[0] = I.g.ca[1] = 1; I.g.modo = 0; }   // un grupo empieza opaco, Normal y sin máscara
     I.g.clip = clip;
     M->gasto += (double)l->ops;
-    ejecuta_(&I);
+    ejecuta_todo(&I);
 }

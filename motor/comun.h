@@ -41,10 +41,11 @@ EN_LINEA double escala_de(Mat m) { return sqrt(fabs(det(m))); }
 
 // ---- memoria de una página: se pide a trozos y se suelta toda junta
 typedef struct Bloque Bloque;
-typedef struct { Bloque *lista; char *p, *fin; size_t total, tope; void (*lanza)(void *, const char *); void *quien; } Memoria;   // `lanza` no vuelve
+typedef struct { Bloque *lista; char *p, *fin; size_t total, tope, paso; atomic_size_t *comun; void (*lanza)(void *, const char *); void *quien; } Memoria;   // `lanza` no vuelve; paso: cuánto se pide al núcleo cada vez (0: 4 MB); comun: lo que llevan entre varios, que tampoco pasa del tope
 void *pide(Memoria *m, size_t n);                         // alineada a 64, sin poner a cero; si no hay, falla()
 void *pide0(Memoria *m, size_t n);
 void suelta_todo(Memoria *m);
+void hereda(Memoria *m, Memoria *de);                    // todo lo de `de` pasa a soltarse con `m`
 _Noreturn void falla(Memoria *m, const char *motivo);     // abandona el motor propio: sigue el de reserva
 
 // Vector que crece. Solo desde el hilo principal.

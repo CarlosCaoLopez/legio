@@ -24,13 +24,15 @@ typedef struct { int x0, y0, w, h; float *p; } Capa;      // RGBA premultiplicad
 enum { P_COLOR, P_CAPA, P_SOMBRA, P_PATRON, P_IMAGEN, P_GRUPO };
 typedef struct { uint8_t tipo; pdf_obj *obj, *res; Mat m; Capa capa; int nivel; const void *gs; } Pintura;   // gs: el estado que hereda un grupo
 enum { M_NORMAL, M_MULTIPLY, M_SCREEN, M_OVERLAY, M_DARKEN, M_LIGHTEN, M_DODGE, M_BURN, M_HARD, M_SOFT, M_DIFFERENCE, M_EXCLUSION, M_HUE, M_SATURATION, M_COLOR, M_LUMINOSITY };
-typedef struct { uint32_t geo; int32_t clip, pint, masc; float rgb[3], alfa; uint8_t modo; } Dib;
+typedef struct { uint32_t geo; int32_t clip, pint, masc; float rgb[3], alfa; uint8_t modo, lista; } Dib;   // lista: 0, la geometría está en L->g; k, en L->ajenas[k - 1]
 typedef struct { pdf_obj *grupo; Mat m; float fondo[3]; float *p; } Mascara;   // p: w*h, calculada al preparar
 
 typedef struct {
     int w, h, nivel; size_t trabajo;
     VEC(Dib) d; VEC(Geo) g; VEC(Recorte) c; VEC(Pintura) p; VEC(Mascara) m;
+    Geo *ajenas[65]; int najenas;                         // las geometrías que sacó cada hilo, donde las dejó (por_trozos)
 } Lista;
+EN_LINEA Geo *geo_de(const Lista *L, const Dib *d) { return (d->lista ? L->ajenas[d->lista - 1] : L->g.v) + d->geo; }
 
 typedef struct Fuente Fuente;
 typedef struct Funcion Funcion;
@@ -43,7 +45,7 @@ typedef struct { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *f
     VEC(struct Coste { int num; double c; }) costes;
     VEC(struct FunG { int num; Funcion *f; }) funs;
     double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
-enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TODAS = 127 };
+enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_TODAS = 255 };
 
 // escena.c
 void interpreta(Motor *M, Lista *L, const Lexico *l, pdf_obj *res, Mat m, const void *gs, int32_t clip);   // gs: estado heredado, o NULL

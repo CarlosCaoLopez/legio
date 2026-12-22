@@ -76,13 +76,19 @@ void reparte(int n, Tarea f, void *ctx) {
 // ---- memoria de la página
 // Los bloques se guardan de una página a otra: pedir páginas nuevas al núcleo y estrenarlas cuesta más que dibujar una página normal.
 struct Bloque { Bloque *sig; size_t n; int usado; char pad[44]; };
+static pthread_mutex_t de_libres = PTHREAD_MUTEX_INITIALIZER;   // varios hilos piden a la vez, cada uno para su Memoria
 static Bloque *libres; static size_t en_libres; enum { GUARDA = 256 << 20 };
 static Bloque *bloque(Memoria *m, size_t n) {
     if (n > m->tope || m->total > m->tope - n) falla(m, "demasiada memoria");
     n = (n + 65535) & ~(size_t)65535; Bloque **mejor = NULL;
+    if (m->comun && atomic_fetch_add(m->comun, n) + n > m->tope) falla(m, "demasiada memoria");
+    pthread_mutex_lock(&de_libres);
     for (Bloque **q = &libres; *q; q = &(*q)->sig) if ((*q)->n >= n && (*q)->n <= 2 * n && (!mejor || (*q)->n < (*mejor)->n)) mejor = q;
-    if (mejor) { Bloque *b = *mejor; *mejor = b->sig; en_libres -= b->n; b->usado = 1; b->sig = m->lista; m->lista = b; m->total += b->n; return b; }
-    Bloque *b = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    Bloque *b = mejor ? *mejor : NULL;
+    if (b) { *mejor = b->sig; en_libres -= b->n; }
+    pthread_mutex_unlock(&de_libres);
+    if (b) { b->usado = 1; b->sig = m->lista; m->lista = b; m->total += b->n; return b; }
+    b = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (b == MAP_FAILED) falla(m, "no hay memoria");
 #ifdef MADV_HUGEPAGE
     if (n >= 16u << 20) madvise(b, n, MADV_HUGEPAGE);    // en Linux, estrenar páginas de 4 KB desde 16 hilos es lo que más pesa
@@ -94,7 +100,7 @@ void *pide(Memoria *m, size_t n) {
     if (n > (size_t)1 << 40) falla(m, "tamaño absurdo");
     n = (n + 63) & ~(size_t)63;
     if (n > 1u << 20) return (char *)bloque(m, n + sizeof(Bloque)) + sizeof(Bloque);
-    if ((size_t)(m->fin - m->p) < n) { const size_t t = 4u << 20; Bloque *b = bloque(m, t); m->p = (char *)b + sizeof *b; m->fin = (char *)b + t; }
+    if ((size_t)(m->fin - m->p) < n) { const size_t t = m->paso ? m->paso : 4u << 20; Bloque *b = bloque(m, t); m->p = (char *)b + sizeof *b; m->fin = (char *)b + t; }
     void *r = m->p; m->p += n;
     return r;
 }
@@ -105,8 +111,15 @@ void *pide0(Memoria *m, size_t n) {                       // lo grande recién s
     if (m->lista->usado) { Cero c = {p, n}; reparte((int)((n + (1u << 18) - 1) >> 18), cero, &c); }
     return p;
 }
+void hereda(Memoria *m, Memoria *de) {
+    if (!de->lista) return;
+    Bloque *b = de->lista; while (b->sig) b = b->sig;
+    b->sig = m->lista; m->lista = de->lista; m->total += de->total; de->lista = NULL; de->p = de->fin = NULL; de->total = 0;
+}
 void suelta_todo(Memoria *m) {
+    pthread_mutex_lock(&de_libres);
     for (Bloque *b = m->lista, *s; b; b = s) { s = b->sig; if (b->n <= GUARDA - en_libres) { en_libres += b->n; b->sig = libres; libres = b; } else munmap(b, b->n); }
+    pthread_mutex_unlock(&de_libres);
     m->lista = NULL; m->p = m->fin = NULL; m->total = 0;
 }
 void falla(Memoria *m, const char *motivo) { m->lanza(m->quien, motivo); abort(); }

@@ -62,7 +62,7 @@ static void tesela(void *v, int i, int hilo) {
     for (int y = y0; y < imin(y0 + T, c->h); y++) for (int x = x0; x < imin(x0 + T, c->w); x++) pixel(o, (float)x + .5f, (float)y + .5f, l, k, c->p + ((size_t)y * (size_t)c->w + (size_t)x) * 4);
 }
 static int llena(const Lista *L, const Dib *d) {
-    const Geo *g = &L->g.v[d->geo]; if (d->alfa < 1 || d->modo || d->pint >= 0 || d->masc >= 0 || g->factor < 1) return 0;
+    const Geo *g = geo_de(L, d); if (d->alfa < 1 || d->modo || d->pint >= 0 || d->masc >= 0 || g->factor < 1) return 0;
     if (g->tipo == G_TODO) return 1;
     const Caja *c = g->v; return g->tipo == G_CAJAS && g->n == 1 && c->x0 <= 0 && c->y0 <= 0 && c->x1 >= (float)L->w && c->y1 >= (float)L->h && c->dens >= 1;
 }

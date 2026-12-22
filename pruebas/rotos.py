@@ -263,8 +263,43 @@ PG = [1, 2, 650, 699, 760, 1499]
 caso('cadena', 'control', cadena(), 1, paginas=PG); caso('cadena', 'dos-nodos', cadena(que='dos-nodos'), 0, paginas=PG)
 caso('cadena', 'cuenta-mal', cadena(que='cuenta-mal'), 0, paginas=[1, 2, 650]); caso('cadena', 'al-reves', cadena(que='al-reves'), 0, paginas=[1, 650, 700, 701, 1499, 1500]); caso('cadena', 'ciclo', cadena(que='ciclo'), 0, paginas=[1, 650])
 
-SALTA = {'puntos': r'^puntos: (\d|grandes)', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d'}
-APAGABLE = {'puntos', 'rondas', 'recortes', 'cadena', 'agujas', 'bucle', 'texturas'}
+# ---- trozos: contenidos de más de 8 MB, con el estado cambiando por todas partes. Con la ruta y sin ella, los mismos bytes
+LETRA = '/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>/G<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>'
+def revuelto(sem, megas=9, medio='', hondo=0, letras='abc', q_de_mas=False, path=0):
+    g = random.Random(sem); u = g.uniform; o = ['q ' * hondo]; n = len(o[0]); niv = hondo; puesto = False
+    v = lambda a, b: f'{u(a, b):.2f}'
+    while n < megas << 20:
+        k = g.random()
+        if k < .10: t = 'q '; niv += 1
+        elif k < .20 and niv: t = 'Q '; niv -= 1
+        elif k < .24 and niv: t = f'{u(.97, 1.03):.4f} {u(-.02, .02):.4f} {u(-.02, .02):.4f} {u(.97, 1.03):.4f} {v(-2, 2)} {v(-2, 2)} cm '
+        elif k < .30: t = f'{v(0, 1)} {v(0, 1)} {v(0, 1)} {g.choice(["rg", "RG"])} '
+        elif k < .33: t = g.choice([f'/DeviceGray cs {v(0, 1)} sc ', f'/DeviceRGB CS {v(0, 1)} 0 {v(0, 1)} SCN ', f'{v(0, 1)} g ', '/DeviceRGB cs '])
+        elif k < .40: t = g.choice([f'{v(.2, 3)} w ', '1 J ', '0 J ', '1 j ', '0 j ', '3 M ', f'[{v(2, 6)} 3] 0 d ', '[] 0 d ', f'{v(80, 120)} Tz ', f'{v(0, 1)} Tc ', f'{v(4, 9)} TL ', '/G 6 Tf ', '/F 7 Tf '])
+        elif k < .50: t = f'BT /{g.choice("FG")} {v(4, 20)} Tf {v(0, 380)} {v(0, 380)} {g.choice(["Td", "TD"])} ({"".join(g.choice(letras) for _ in range(5))}) Tj T* (cb) Tj ET '
+        elif k < .75: t = f'{v(0, 380)} {v(0, 380)} {v(1, 9)} {v(1, 9)} re {g.choice(["f", "S", "f*"])} '
+        else: t = f'{v(0, 390)} {v(0, 390)} m {v(0, 390)} {v(0, 390)} l {v(0, 390)} {v(0, 390)} l ' + g.choice(['h f ', 'S ', 's ', 'n '])
+        t += '%' + 'x' * 290 + '\n'          # comentarios: pesa mucho y dibuja poco
+        if not puesto and n > megas << 19:
+            puesto = True; t = medio + '\n' + t
+            if path: t = '0 0 1 RG 0.3 w ' + ' '.join(f'{v(0, 390)} {v(0, 390)} m {v(0, 390)} {v(0, 390)} l' for _ in range(path)) + ' S\n' + t
+        o.append(t); n += len(t)
+    return ''.join(o) + ('Q ' * (niv + 5) if q_de_mas else '')
+def trozo(nombre, salta, res='', objs=(), **k): caso('trozos', nombre, pdf(revuelto(len(nombre), **k), LETRA + res, objs), salta, exacta=1, tope=3)
+trozo('control', 1)
+trozo('hondo', 1, hondo=40)                   # se cierran niveles que abrió otro trozo
+trozo('path-entre-trozos', 1, path=120000)    # un solo path que ocupa varios
+trozo('letra-nueva', 1, letras='abcdefghijklmnopqrstuvwxyzABCDEFGHIJ')
+trozo('Q-de-mas', 0, q_de_mas=True, megas=9)
+trozo('recorte-en-medio', 1, medio='60 60 300 280 re W n')
+trozo('gs-en-medio', 1, '/ExtGState<</T<</ca 0.5/CA 0.4>>>>', medio='/T gs')
+trozo('texto-sin-cerrar', None, medio='BT /F 9 Tf 9 9 Td (a) Tj 0 0 1 rg 50 50 40 40 re f')
+trozo('orden-desconocida', 0, medio='1 0 0 0 k')
+trozo('matrices-seguidas', None, medio='1.001 0 0 0.999 0 0 cm ' * 400)
+trozo('fuente-que-falta', 0, medio='BT /Nada 9 Tf ET')
+trozo('muchos-q', None, medio='q 1 w ' * 90)
+SALTA = {'puntos': r'^puntos: (\d|grandes)', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d', 'trozos': r'^ *interpretar en \d'}
+APAGABLE = {'puntos', 'rondas', 'recortes', 'cadena', 'agujas', 'bucle', 'texturas', 'trozos'}
 
 
 def dibuja(f, sal, pags, lado=LADO, **env):
@@ -303,7 +338,7 @@ with tempfile.TemporaryDirectory() as t:
         if salta is not None and si != bool(salta): q.append('salta y no debía' if si else 'no salta')
         if A.memoria: mal += bool(q); print(f'{ruta:12s}{nombre:24s}  {"; ".join(q)}', flush=True); continue
         d1 = dif(x, dibuja(f, t + '/y', pg, MOTOR_SIN=ruta)[0]) if ruta in APAGABLE else 0
-        if d1 > k.get('tope', 1.5): q.append('cambia sin la ruta')
+        if d1 > (0 if 'exacta' in k else k.get('tope', 1.5)): q.append('cambia sin la ruta')
         d2 = d3 = None
         if 'verdad' in k:                    # como mucho medio nivel; donde manda el suavizado de los recortes, no peor que MuPDF a este tamaño
             ve = [k['verdad']()]; d3 = dif(x, ve)
