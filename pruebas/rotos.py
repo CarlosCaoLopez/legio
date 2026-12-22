@@ -77,7 +77,7 @@ def cebolla(n=150, raro=None, que=''):
         if i == raro and que == 'translucido': s += '/O gs '
         if raro is not None and que == 'q' and i == raro + 20: s += 'Q '
     return pdf(s, '/ExtGState<</T<</ca 0.4>>/O<</ca 1>>>>')
-def cuenta_cebolla(n, raro=None, que='', m=12):   # muestra a muestra y paso a paso, sin atajos
+def cuenta_cebolla(n, raro=None, que='', m=6):   # muestra a muestra y paso a paso, sin atajos
     g = (np.arange(LADO * m) + .5) / m; x, y = np.meshgrid(g, g[::-1]); vivo = np.ones(x.shape, bool); c = np.ones(x.shape + (3,), np.float32); guardado = None
     for i in range(n):
         if i == raro and que == 'q': guardado = vivo.copy()
