@@ -6,6 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"; export PYTHONDONTWRITEBYTECODE=1; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 dice() { printf '\n== %s\n' "$*"; }
+corre() { "$@" > "$t/s" || { cat "$t/s"; exit 1; }; tail -1 "$t/s"; }   # si falla, se enseña todo
 S="-O1 -g -std=gnu17 -Wall -Wextra -pthread -D_GNU_SOURCE -ffp-contract=off -fno-math-errno -fno-trapping-math"
 case $(uname -sm) in "Darwin arm64") cpu=-mcpu=apple-m1;; *) cpu=-march=native;; esac
 dice "MuPDF y el motor, normal y con ASan y UBSan"
@@ -26,10 +27,10 @@ dice "Ficheros de más de 2 y de 4 GiB"
 python3 pruebas/enorme.py ./legio
 python3 pruebas/numeros.py ./legio
 dice "Lo que se comparte entre páginas"
-python3 pruebas/paginas.py ./legio | tail -1; python3 pruebas/paginas.py ./legio-asan | tail -1
+corre python3 pruebas/paginas.py ./legio; corre python3 pruebas/paginas.py ./legio-asan
 dice "Leer el contenido según se infla"
-python3 pruebas/corrido.py ./legio | tail -1; python3 pruebas/corrido.py ./legio-asan | tail -1
-MOTOR_CORRIDO=1 python3 pruebas/rotos.py | tail -1; MOTOR_CORRIDO=1 python3 pruebas/rotos.py --memoria --binario ./legio-asan | tail -1
+corre python3 pruebas/corrido.py ./legio; corre python3 pruebas/corrido.py ./legio-asan
+MOTOR_CORRIDO=1 corre python3 pruebas/rotos.py; MOTOR_CORRIDO=1 corre python3 pruebas/rotos.py --memoria --binario ./legio-asan
 dice "La arena: conformidad"
 [ -d "${ARENA:-.trabajo/arena}" ] || banco/arena.sh copia > /dev/null 2>&1
 (cd "${ARENA:-.trabajo/arena}" && python3 conforme.py todos > /dev/null && python3 hostil.py todos > /dev/null)

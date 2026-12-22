@@ -4,9 +4,15 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 
 ## [Sin publicar]
 
+## [0.1.1] - 2026-12-23
+
 ### Fixed
 
-- Un tramo sin números sumaba cero a un puntero nulo. No cambiaba el dibujo, pero UBSan avisaba en macOS y la batería fallaba allí.
+- Un tramo sin números sumaba cero a un puntero nulo. No cambiaba el dibujo, pero el UBSan de Apple avisaba y la batería fallaba en macOS.
+
+### Changed
+
+- `prueba.sh` enseña qué caso falla, y no solo cuántos.
 
 ## [0.1.0] - 2026-12-22
 
@@ -23,5 +29,6 @@ Primera versión pública.
 
 - Cinco parches a MuPDF: desbordamientos de enteros en imágenes, números largos y avisos, y una fuente rota que se reintentaba un millón de veces.
 
-[Sin publicar]: https://github.com/CarlosCaoLopez/legio/compare/v0.1.0...HEAD
+[Sin publicar]: https://github.com/CarlosCaoLopez/legio/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/CarlosCaoLopez/legio/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/CarlosCaoLopez/legio/releases/tag/v0.1.0
