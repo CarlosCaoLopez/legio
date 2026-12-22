@@ -1,6 +1,7 @@
 // Un grupo de hilos y un contador atómico: quien acaba coge el siguiente índice. Giran un rato antes de dormir.
 #include "comun.h"
 #include <pthread.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -17,6 +18,8 @@
 
 enum { MAX_HILOS = 64 };
 static const double GIRO_S = 0.005;                       // que no se duerman mientras una página se lee en serie: medidas/bandas.md. En un Mac, sin medir
+static const double CEDE_S = 20e-6;                      // a partir de aquí, quien espera cede el sitio: con otros programas en marcha, girar sin más los estorba a todos
+static const double ROBO_S = 100e-6;
 static pthread_mutex_t cerrojo = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t aviso = PTHREAD_COND_INITIALIZER;
 static struct { _Alignas(LINEA_CACHE) atomic_int sig; _Alignas(LINEA_CACHE) atomic_int dentro; _Alignas(LINEA_CACHE) atomic_uint vuelta; } T;
@@ -40,7 +43,8 @@ static void *hilo(void *p) {
         const double t0 = ahora_s();
         while (atomic_load_explicit(&T.vuelta, memory_order_acquire) == vista) {
             for (int k = 0; k < 64; k++) RESPIRA();
-            if (ahora_s() - t0 > GIRO_S) {
+            double t = ahora_s() - t0; if (t > CEDE_S) { sched_yield(); const double u = ahora_s() - t0; t = u - t > ROBO_S ? GIRO_S + 1 : u; }   // si al ceder ha entrado otro, a dormir
+            if (t > GIRO_S) {
                 pthread_mutex_lock(&cerrojo);
                 while (atomic_load(&T.vuelta) == vista) pthread_cond_wait(&aviso, &cerrojo);
                 pthread_mutex_unlock(&cerrojo);
@@ -70,7 +74,7 @@ void reparte(int n, Tarea f, void *ctx) {
     pthread_cond_broadcast(&aviso);
     pthread_mutex_unlock(&cerrojo);
     trabaja(0);
-    while (atomic_load_explicit(&T.dentro, memory_order_acquire)) RESPIRA();
+    for (int k = 0; atomic_load_explicit(&T.dentro, memory_order_acquire); k++) if (k < 512) RESPIRA(); else sched_yield();
 }
 
 // ---- memoria de la página

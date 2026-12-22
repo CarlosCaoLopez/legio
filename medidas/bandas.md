@@ -23,3 +23,17 @@ Además, un hilo sin trabajo espera girando 5 ms (`GIRO_S`) antes de dormirse: d
 |---|---|---|---|
 | Antes (`d5a02ec`) | 3,97 | 10,55 | 34,31 |
 | Con los dos cambios | 2,27 | 6,92 | 11,77 |
+
+**Con otros programas en marcha, girar sin ceder era muy malo.** Se vio midiendo con Blender abierto y se repitió con procesos de carga propios. Quien
+espera cede el procesador a los 20 µs (`CEDE_S`), y si al ceder nota que otro ha ocupado su sitio, se duerme. 15-25 tomas alternadas, mediana en ms:
+
+| Caso | Carga | Antes (`d5a02ec`) | Gira 5 ms sin ceder | Gira y cede |
+|---|---|---|---|---|
+| fractal | ninguna | 377 | 334 | 339 |
+| babel p. 2 | ninguna | 134 | 128 | 131 |
+| fractal | 3 procesos | 460 | 682 | 370 |
+| babel p. 2 | 3 procesos | 392 | 1519 | 181 |
+| fractal | 8 procesos | 556 | 798 | 450 |
+| babel p. 2 | 8 procesos | 668 | 1708 | **886** |
+
+Con 8 procesos, babel p. 2 sigue peor que antes: queda por resolver.

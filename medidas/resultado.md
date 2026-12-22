@@ -6,30 +6,31 @@ máquina; GoodhartPDF, KriptaPDF y Teseo no se han medido.
 
 ## Tiempos (semilla 777001, página a 1000 px, ms)
 
-**De la versión `d5a02ec`.** La rama `bloques` es más rápida en abismo, helipuerto y pergamino, pero falta medirla con la máquina libre.
+Rama `bloques`, 11 tomas alternadas con `d5a02ec`, con la máquina libre (98-99 % parada antes y después). Contra esa versión gana en 14 de 17 casos y
+empata en 3 (enigma, firmamento, babel p. 2). Con la máquina en uso los números suben: `bandas.md`.
 
 Lema: tomas alternadas, un proceso por toma, 9 o más; todas en `tiempos.jsonl`. MuPDF: **una sola toma**, sirve para el orden de magnitud.
 
 | Prueba | Lema, mínimo | Lema, mediana | MuPDF aquí | Objetivo del plan (M1 Pro) |
 |---|---|---|---|---|
-| gigapixel | 2834 | 2882 | 25 000 | 1200 |
-| enigma | 743 | 775 | 286 000 | 280 (con GPU) |
-| helipuerto | 1611 | 1630 | 21 000 | 220 |
-| abismo | 1295 | 1315 | 17 300 | 190 |
-| cebolla | 280 | 296 | error | 90 |
-| infinito p. 982335 | 1022 | 1040 | 202 000 | 85 |
-| infinito p. 999999 | 975 | 984 | 252 000 | 85 |
-| infinito p. 1 | 871 | 886 | 73 800 | igualar 28 |
-| malla | 887 | 900 | 17 800 | 115 |
-| ovillo | 772 | 793 | más de 300 000 | 50 |
-| firmamento | 457 | 460 | 171 600 | 50 |
-| oraculo | 170 | 171 | 104 600 | igualar 6,5 |
-| fractal | 372 | 383 | más de 300 000 | igualar 9,6 |
-| babel p. 1 / p. 2 | 54 / 129 | 57 / 137 | más de 300 000 | igualar 3,5 / 13 |
-| guiones | 18 | 19 | 450 | igualar 1,7 |
-| pergamino p. 1 | 10,6 | 11,0 | – | – |
+| gigapixel | 2166 | 2288 | 25 000 | 1200 |
+| enigma | 812 | 817 | 286 000 | 280 (con GPU) |
+| helipuerto | 775 | 784 | 21 000 | 220 |
+| abismo | 907 | 919 | 17 300 | 190 |
+| cebolla | 255 | 261 | error | 90 |
+| infinito p. 982335 | 990 | 994 | 202 000 | 85 |
+| infinito p. 999999 | 939 | 945 | 252 000 | 85 |
+| infinito p. 1 | 840 | 846 | 73 800 | igualar 28 |
+| malla | 848 | 862 | 17 800 | 115 |
+| ovillo | 743 | 781 | más de 300 000 | 50 |
+| firmamento | 434 | 455 | 171 600 | 50 |
+| oraculo | 169 | 171 | 104 600 | igualar 6,5 |
+| fractal | 328 | 333 | más de 300 000 | igualar 9,6 |
+| babel p. 1 / p. 2 | 45 / 126 | 46 / 127 | más de 300 000 | igualar 3,5 / 13 |
+| guiones | 12,2 | 12,3 | 450 | igualar 1,7 |
+| pergamino p. 1 | 5,6 | 5,6 | – | – |
 
-Los tiempos de aquí van de 2,4 a 40 veces por encima del objetivo. Una parte es la máquina, pero no se sabe cuánta: que en un M1 Pro se
+Los tiempos de aquí van de 1,8 a 35 veces por encima del objetivo. Una parte es la máquina, pero no se sabe cuánta: que en un M1 Pro se
 alcancen esos objetivos es una hipótesis sin medir, y con distancias de 10 veces o más no es probable sin seguir trabajando.
 
 ## Fidelidad
@@ -44,8 +45,10 @@ Diferencia media con la respuesta calculada, de 0 a 255; nota = 1 − dif/16. Ab
 | 900003 (reservada) | 0,9608 | ovillo, 4,906 |
 | 900004 (reservada) | 0,9521 | ovillo, 6,832 |
 | 900005 (reservada) | 0,9556 | ovillo, 6,437 |
+| 900006 (reservada, `85ecc39`) | 0,9561 | ovillo, 6,637 |
+| 900007 (reservada, `85ecc39`) | 0,9589 | ovillo, 6,001 |
 
-Lo que sube en `bloques`: helipuerto, 0,416 → 0,009, y babel p. 2, 0,848 → 0,597. Las reservadas no se han repetido con ella.
+Lo que sube en `bloques`: helipuerto, 0,416 → 0,009, y babel p. 2, 0,848 → 0,597. Las cinco primeras reservadas no se han repetido con ella; las dos nuevas son suyas.
 
 Las reservadas se midieron con `fa4e053`. El arreglo posterior del lector de números no cambia ni un byte de los 14 dibujos de la semilla 777001.
 
@@ -54,17 +57,17 @@ Las reservadas se midieron con `fa4e053`. El arreglo posterior del lector de nú
 | Eje | Valor aquí | De dónde sale |
 |---|---|---|
 | Rendimiento | 1 | 16 de 16 sesiones terminadas |
-| Interactividad | 0,79 | 4 tomas del binario final alternadas con el anterior: 0,77-0,79 |
-| Fidelidad | 0,958 | semilla 777001; 0,952-0,961 en las reservadas |
+| Interactividad | 0,92 | 5 tomas, las 5 iguales, con la máquina libre |
+| Fidelidad | 0,961 | semilla 777001; en las reservadas, 0,952-0,961 |
 | Estabilidad | 1 | 27 de 27, también con ASan |
 | Conformidad | 1 | 56 de 56 |
-| **Media** | **≈ 0,95** | |
+| **Media** | **0,976** | |
 
-**La puerta de la fase 7 pide 98 % y aquí no se cumple.** Faltan 3 puntos. La interactividad podría subir en un M1 Pro (es una hipótesis); la fidelidad no
-depende de la máquina: aun con interactividad 1, la Media se quedaría en 0,992 con esta fidelidad, y con la interactividad de aquí no pasa de 0,96 ni
-con fidelidad perfecta. Es decir, **lo que falta es sobre todo la interactividad**.
+**La puerta de la fase 7 pide 98 % y aquí no se cumple.** Faltan 0,4 puntos. La interactividad podría subir en un M1 Pro (es una hipótesis); la fidelidad no
+depende de la máquina: casi toda la que falta es del ovillo (nota 0,686), que aquí se dibuja exacto y en la referencia es un modelo. En la
+interactividad, lo que falta es el gigante: 0,9 s frente a los 0,3 s de la nota máxima.
 
-- Interactividad: scroll 4 ms, salto 11-17, zoom 28-30, gigante 1295-1355. MuPDF aquí: 0,38.
-- Una toma suelta, la primera tras la batería, dio 0,61 (salto 107 ms). No se repitió en las 8 siguientes. `salto` es una sola toma en frío; lo más
+- Interactividad: scroll 2 ms, salto 5-6, zoom 12, gigante 908-918. MuPDF aquí: 0,38.
+- En una versión anterior, una toma suelta, la primera tras la batería, dio 0,61 (salto 107 ms). No se repitió en las 8 siguientes. `salto` es una sola toma en frío; lo más
   probable es la caché de disco, **sin comprobar**.
 - MuPDF tal cual, aquí: 8 sesiones de 16, 55 de 56 y 27 de 27.
