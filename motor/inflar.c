@@ -271,7 +271,9 @@ static void entrega(void *c, int i, int h) {
 }
 static int64_t obra(const uint8_t *z, size_t n, uint8_t *mem, Destino d, void *ctx, uint64_t tope) {
     const int nh = hilos_cuantos(), nt = nh * 2;
-    Obra o = {.e = {z, (uint64_t)n * 8}, .n = nt, .paso = (uint64_t)INFLAR_TROZO * 8, .tope = tope, .d = d, .ctx = ctx, .mem = mem};
+    // En un flujo muy largo, trozos hasta el doble: menos tandas que esperar (medidas/fase6.md).
+    size_t trozo = n / ((size_t)nt * 8); if (trozo < INFLAR_TROZO) trozo = INFLAR_TROZO; if (trozo > 2 * INFLAR_TROZO) trozo = 2 * INFLAR_TROZO;
+    Obra o = {.e = {z, (uint64_t)n * 8}, .n = nt, .paso = (uint64_t)trozo * 8, .tope = tope, .d = d, .ctx = ctx, .mem = mem};
     o.t = calloc((size_t)nt, sizeof(Trozo)); o.tab = malloc((size_t)nh * sizeof(Tablas)); o.buf = calloc((size_t)nh, sizeof *o.buf);
     int64_t res = -1; uint64_t p = principio(z, n), pos = 0; int fin = 0;
     uint8_t *ven = calloc(1, VEN);
