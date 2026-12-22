@@ -4,6 +4,10 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 
 ## [Sin publicar]
 
+### Fixed
+
+- Un tramo sin números sumaba cero a un puntero nulo. No cambiaba el dibujo, pero UBSan avisaba en macOS y la batería fallaba allí.
+
 ## [0.1.0] - 2026-12-22
 
 Primera versión pública.

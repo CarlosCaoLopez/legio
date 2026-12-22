@@ -781,7 +781,7 @@ static void ejecuta_(Int *I, Sitio de, Sitio a_) {        // las órdenes desde 
     Motor *M = I->M; const Lexico *l = I->l; char nom[128]; Gs *g = &I->g; int marcas = 0;
     #define PIDE(k) if (o.txt || o.n != (k)) FALLA("operandos")
     for (int it = de.it; it < l->ntr && it <= a_.it; it++) {
-        const Tramo *T = &l->tr[it]; const int pri = it == de.it; const double *v = T->num + (pri ? de.iv : 0); const float *pt = T->pt + (pri ? de.ip : 0);
+        const Tramo *T = &l->tr[it]; const int pri = it == de.it; const double *v = pri && de.iv ? T->num + de.iv : T->num; const float *pt = pri && de.ip ? T->pt + de.ip : T->pt;
         const size_t hasta = it == a_.it ? a_.io : T->no;
         for (size_t io = pri ? de.io : 0; io < hasta; io++) {
             const Orden o = T->o[io]; Pt a; Arg A = {0};
@@ -973,7 +973,7 @@ static Sitio rectangulos(Int *I, const Lexico *l, Sitio s, Sitio b, float *facto
     const Gs *g = &I->g; Mat m = g->m, inv; m.e = m.f = 0; if (g->ng || I->c.n || I->L->celda || m.b != 0 || m.c != 0 || !inversa(m, &inv)) return s;
     const double w = g->w > 0 ? g->w : 1 / escala_de(m), hw = w / 2, sx = hypot(m.a, m.b), sy = hypot(m.c, m.d), hx = hw * sx, hy = hw * sy; const int fino = w * dmax(sx, sy) <= 0.75;   // como en trazo_piezas
     if (!fino && !(g->join == 0 && g->inglete >= 1.415)) return s;
-    const Tramo *T = &l->tr[s.it]; const size_t hasta = s.it == b.it ? b.io : T->no; const Orden *o = T->o; const double *v = T->num + s.iv; size_t io = s.io; Caja *d = NULL; size_t libres = 0;
+    const Tramo *T = &l->tr[s.it]; const size_t hasta = s.it == b.it ? b.io : T->no; const Orden *o = T->o; const double *v = s.iv ? T->num + s.iv : T->num; size_t io = s.io; Caja *d = NULL; size_t libres = 0;
     while (io < hasta) {
         Pt q[14]; size_t n, k = io + 1;                   // un subcamino entero, y detrás otro o el final
         if (o[io].op == O_re && o[io].n == 4 && !o[io].txt) { n = 4; for (int j = 0; j < 4; j++) punto(I, v[0] + (j == 1 || j == 2 ? v[2] : 0), v[1] + (j > 1 ? v[3] : 0), &q[j]); v += 4; }
