@@ -171,48 +171,56 @@ Lo ideal es un M1 Pro. Con otro Mac de Apple Silicon el plan vale igual, pero lo
 
 **Puerta:** `medidas/maquina.md` completo y la tabla del apartado 5 rehecha para tu máquina.
 
+> **Estado (22-12-2026): a medias.** Medido en un Ryzen 7 4800HS con Linux, porque no había un Mac. La tabla del apartado 5 no se puede rehacer para un M1.
+
 ### Fase 1. El banco de pruebas
 
 Antes que el motor, porque es lo que permite que Claude Code optimice solo sin estropear nada.
 
-- [ ] Actualiza el clon de la arena (`git pull`) y apunta qué ha cambiado. Repítelo al empezar cada fase: las cifras de este plan son las del commit de arriba.
-- [ ] `banco/arena.sh`: mete tu adaptador en una **copia** del clon y ejecuta `medir`, `referencia`, `conformidad`, `estabilidad` e `interactividad`.
+- [x] Actualiza el clon de la arena (`git pull`) y apunta qué ha cambiado. Repítelo al empezar cada fase: las cifras de este plan son las del commit de arriba.
+- [x] `banco/arena.sh`: mete tu adaptador en una **copia** del clon y ejecuta `medir`, `referencia`, `conformidad`, `estabilidad` e `interactividad`.
 - [ ] `banco/exacto`: un dibujante lento y sencillo (256 muestras por píxel, `double`, un hilo) para versiones pequeñas de cada caso (`generar.py` admite `--lado`, `--rejilla`, `--agujas`, `--vueltas`, `--rondas`, `--niveles`).
-- [ ] Pruebas metamórficas: el mismo dibujo escrito de otra forma tiene que salir igual. Con 20 semillas de trabajo y **5 reservadas que no se miran hasta la fase 7**.
-- [ ] Un corpus que no venga de la arena: los PDFs de prueba de [pdf.js](https://github.com/mozilla/pdf.js/tree/master/test/pdfs) y los tuyos. Ahí el motor tiene que dibujar lo mismo que MuPDF.
-- [ ] `banco/tiempos.py`: alterna versión nueva y vieja, un proceso por toma, 9 tomas o más, y guarda mínimo, mediana, commit, chip y opciones en `medidas/tiempos.jsonl`.
+- [x] Pruebas metamórficas: el mismo dibujo escrito de otra forma tiene que salir igual. Con 20 semillas de trabajo y **5 reservadas que no se miran hasta la fase 7**.
+- [x] Un corpus que no venga de la arena: los PDFs de prueba de [pdf.js](https://github.com/mozilla/pdf.js/tree/master/test/pdfs) y los tuyos. Ahí el motor tiene que dibujar lo mismo que MuPDF.
+- [x] `banco/tiempos.py`: alterna versión nueva y vieja, un proceso por toma, 9 tomas o más, y guarda mínimo, mediana, commit, chip y opciones en `medidas/tiempos.jsonl`.
 
 **Puerta:** el banco, con MuPDF tal cual, da lo publicado: 9 de 16, 55 de 56 y 26 de 26.
 
+> **Estado:** `banco/exacto` no se ha hecho: su papel lo hacen `referencia.py` de la arena y las cuentas en Python de `pruebas/rotos.py`. MuPDF tal cual da aquí 8 sesiones de 16 (esta máquina es más lenta y el límite son 5 minutos), 55 de 56 y 27 de 27.
+
 ### Fase 2. Adaptador con motor de reserva
 
-- [ ] Adaptador en C con el protocolo de `comun.h`. MuPDF compilado por ti: `make build=release HAVE_X11=no HAVE_GLUT=no XCFLAGS="-O3 -mcpu=apple-m1 -flto" libs`.
-- [ ] Dibujo general en paralelo: una lista de dibujo y bandas de la página repartidas entre hilos.
-- [ ] Arregla `ocmd` en MuPDF (los grupos de contenido opcional con `/OCMD`).
-- [ ] Topes de memoria, profundidad y trabajo en todo lo que venga del PDF.
+- [x] Adaptador en C con el protocolo de `comun.h`. MuPDF compilado por ti: `make build=release HAVE_X11=no HAVE_GLUT=no XCFLAGS="-O3 -mcpu=apple-m1 -flto" libs`.
+- [x] Dibujo general en paralelo: una lista de dibujo y bandas de la página repartidas entre hilos.
+- [x] Arregla `ocmd` en MuPDF (los grupos de contenido opcional con `/OCMD`).
+- [x] Topes de memoria, profundidad y trabajo en todo lo que venga del PDF.
 
 **Puerta:** 9 sesiones de 16 o más, 56 de 56 y 26 de 26, también con ASan y UBSan, y ninguna caída en 1.000 mutaciones. A partir de aquí el motor siempre acaba con un dibujo o un error limpio.
 
 ### Fase 3. El taller de Lean
 
-- [ ] Junta los dos emisores (`Oclusion.lean` y `Hojas.lean`) en `Emisor.lean`: expresiones enteras y de 64 bits que se demuestran y se imprimen. Que se niegue a emitir algo indefinido en C (desplazar 64 o más, desbordar un entero con signo).
-- [ ] Emite también las comprobaciones que hoy solo están en el teorema: las nueve igualdades de `Rondas.Enlace`, `Flate.cose`, `Cadena.Local`.
-- [ ] `genera.sh`: comprueba los teoremas, rechaza cualquier `sorry` o axioma nuevo, emite `gen/` y falla si cambia respecto a lo guardado.
+- [x] Junta los dos emisores (`Oclusion.lean` y `Hojas.lean`) en `Emisor.lean`: expresiones enteras y de 64 bits que se demuestran y se imprimen. Que se niegue a emitir algo indefinido en C (desplazar 64 o más, desbordar un entero con signo).
+- [x] Emite también las comprobaciones que hoy solo están en el teorema: las nueve igualdades de `Rondas.Enlace`, `Flate.cose`, `Cadena.Local`.
+- [x] `genera.sh`: comprueba los teoremas, rechaza cualquier `sorry` o axioma nuevo, emite `gen/` y falla si cambia respecto a lo guardado.
 - [ ] Integración continua: Lean y pruebas en Linux; compilar y comparar dibujos en el Mac M1 gratuito de GitHub. **Los tiempos de ahí no valen** (máquina virtual de 3 núcleos).
 
 **Puerta:** en un clon limpio, `./genera.sh && ./prueba.sh` pasa sin tocar nada.
 
+> **Estado:** pasada en local. La integración continua está escrita (`.github/workflows/prueba.yml`) y no se ha ejecutado: haría falta publicar.
+
 ### Fase 4. Los cimientos
 
-- [ ] **Hilos.** Un grupo creado antes de abrir el fichero, con clase `USER_INTERACTIVE`. El reparto es un contador atómico, no colas entre etapas: quien acaba coge el siguiente trozo. Giran antes de dormir lo que diga la fase 0.
+- [x] **Hilos.** Un grupo creado antes de abrir el fichero, con clase `USER_INTERACTIVE`. El reparto es un contador atómico, no colas entre etapas: quien acaba coge el siguiente trozo. Giran antes de dormir lo que diga la fase 0.
 - [ ] **Memoria.** Un bloque por hilo, reservado una vez y reutilizado entre páginas. Nada de `malloc` en el camino rápido.
-- [ ] **Inflar por trozos** (`Flate.lean`). Cada hilo busca un comienzo de bloque creíble, infla con marcas de 16 bits y dice en qué bit acaba. La única cadena en serie son las ventanas de 32 KB. Si un trozo no cose, se repite desde el bit bueno. Tablas de 12 bits con tablas secundarias; el estado, en variables locales, porque escribir por un `uint8_t *` obliga al compilador a releer todo lo demás.
-- [ ] **Lector.** El que gane en la fase 0, completado con cadenas, diccionarios, comentarios e imágenes en línea. El corte entre trozos cae en un espacio y se comprueba igual que en Deflate: el estado al acabar tiene que ser el supuesto.
-- [ ] **Estado por trozos** (`Trozos.lean`): cada trozo entrega su efecto sobre `q`, `Q` y el estado gráfico, y las órdenes que ya puede situar.
+- [x] **Inflar por trozos** (`Flate.lean`). Cada hilo busca un comienzo de bloque creíble, infla con marcas de 16 bits y dice en qué bit acaba. La única cadena en serie son las ventanas de 32 KB. Si un trozo no cose, se repite desde el bit bueno. Tablas de 12 bits con tablas secundarias; el estado, en variables locales, porque escribir por un `uint8_t *` obliga al compilador a releer todo lo demás.
+- [x] **Lector.** El que gane en la fase 0, completado con cadenas, diccionarios, comentarios e imágenes en línea. El corte entre trozos cae en un espacio y se comprueba igual que en Deflate: el estado al acabar tiene que ser el supuesto.
+- [x] **Estado por trozos** (`Trozos.lean`): cada trozo entrega su efecto sobre `q`, `Q` y el estado gráfico, y las órdenes que ya puede situar.
 - [ ] **Teselas** (`Orden`, `Oclusion`): listas por tesela, de arriba abajo mientras lo de encima tape. Sin las listas, una página de texto va 25 veces más lenta (medido en x86).
-- [ ] **Páginas corrientes.** Rellenos, trazos, curvas y formularios repetidos guardados ya dibujados: es lo que pide el pergamino.
+- [x] **Páginas corrientes.** Rellenos, trazos, curvas y formularios repetidos guardados ya dibujados: es lo que pide el pergamino.
 
 **Puerta:** el inflado da byte a byte lo mismo que zlib en todos los flujos de la arena y del corpus, y en 100.000 entradas estropeadas no se sale de la memoria. Pergamino en 2 / 10 / 15 ms. Diferencia con `banco/exacto` ≤ 1 nivel de media y ≤ 8 en el p99.
+
+> **Estado:** en vez de teselas, bandas de altura variable y una poda de lo tapado (`medidas/bandas.md`). Queda `malloc` en el lector. El inflado, igual que zlib. El pergamino da aquí unos 4 / 12 / 28 ms: el objetivo es para un M1 y no se ha podido juzgar.
 
 ### Fase 5. Las rutas
 
@@ -225,24 +233,28 @@ Una por sesión, en el orden del apartado 8: primero las que estrenan cimientos 
 5. El tiempo del apartado 5, con `banco/tiempos.py`. En `rondas`, 900 ms: los 280 llegan con la GPU, en la fase 6.
 6. El corpus que no es de la arena no cambia.
 
+> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico` y `discontinua`. El punto 5 no se puede juzgar sin un M1. Sin demostrar: `Caja.lean`, `Disco.lean` y las cotas de `mosaico` y `discontinua`. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
+
 ### Fase 6. Al límite
 
 Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o más en dos pruebas sin empeorar ninguna.
 
-- [ ] Tamaño de trozo (64 KB a 1 MB), de tesela (32 a 128) y de tablas (11 a 13 bits).
+- [x] Tamaño de trozo (64 KB a 1 MB), de tesela (32 a 128) y de tablas (11 a 13 bits).
 - [ ] Con y sin los núcleos de eficiencia. Despertar el segundo grupo de rendimiento desde el principio.
-- [ ] `-flto` y optimización guiada por perfil (apartado 9).
+- [x] `-flto` y optimización guiada por perfil (apartado 9).
 - [ ] NEON a mano en los tres bucles que más pesen, mirando el ensamblador.
 - [ ] GPU para `rondas`. Primero una prueba en frío que cuente abrir Metal, compilar, calcular y traer los píxeles. Entra si el total baja un 20 % o más.
 - [ ] Un bucle NEON demostrado sobre el código máquina con LNSym. No da velocidad: es la prueba de hasta dónde llega la idea.
 
 **Puerta:** la tabla del apartado 5, con lo conseguido al lado y una línea por cada cosa probada, también las que no sirvieron.
 
+> **Estado:** solo lo que no depende de la máquina (`medidas/fase6.md`). NEON, Metal, núcleos de eficiencia y LNSym, sin hacer.
+
 ### Fase 7. Endurecer
 
 - [ ] Las 5 semillas reservadas. Estabilidad completa. Un millón de mutaciones con ASan.
-- [ ] Busca en el código nombres de monstruos, `semilla`, `%ronda` o constantes de `generar.py`: no puede haber ninguno.
-- [ ] Todas las rutas desactivadas de una en una: el dibujo no cambia más que la tolerancia.
+- [x] Busca en el código nombres de monstruos, `semilla`, `%ronda` o constantes de `generar.py`: no puede haber ninguno.
+- [x] Todas las rutas desactivadas de una en una: el dibujo no cambia más que la tolerancia.
 
 **Puerta:** el banco entero en verde y la Media calculada, ≥ 98 %.
 

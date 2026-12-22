@@ -13,10 +13,16 @@ EN_LINEA const uint8_t *numero(const uint8_t *p, const uint8_t *fin, double *v) 
     for (; p < fin && (uint8_t)(*p - '0') < 10; p++, cif++) { if (RARO(m >= UINT64_C(1000000000000000000))) goto largo; m = m * 10 + (uint64_t)(*p - '0'); }
     if (p < fin && *p == '.') for (p++; p < fin && (uint8_t)(*p - '0') < 10; p++, cif++) {
         if (RARO(m >= UINT64_C(100000000000000000))) { while (p < fin && (uint8_t)(*p - '0') < 10) p++; break; }   // 18 cifras: lo demás no cuenta
-        m = m * 10 + (uint64_t)(*p - '0'); dec++;
+        m = m * 10 + (uint64_t)(*p - '0');
+        if (RARO(++dec > 18)) goto muchos;                // con ceros `m` no crece y el tope de arriba no salta: DIEZ se acabaría
     }
     if (!cif) return NULL;
     *v = (double)m / DIEZ[dec]; if (neg) *v = -*v;
+    return p;
+muchos:;                                                  // 0,000…: vale, con la precisión de un double
+    double e = 1e-19, u = (double)m / DIEZ[dec];
+    for (p++; p < fin && (uint8_t)(*p - '0') < 10; p++) { e *= 0.1; u += e * (*p - '0'); }
+    *v = neg ? -u : u;
     return p;
 largo:;                                                   // enteros enormes: valen, con la precisión de un double
     double d = (double)m;
