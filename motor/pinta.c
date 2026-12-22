@@ -269,7 +269,7 @@ static int opaco(const Dib *d) { return d->alfa >= 1 && !d->modo && d->masc < 0 
 static void cuenta(void *v, int i, int hilo) {
     Obra *o = v; Lista *L = o->L; (void)hilo; uint32_t *n = o->n + (size_t)i * (size_t)o->nb, *c = o->corte + (size_t)i * (size_t)o->nb;
     for (size_t j = (size_t)i * o->por, e = j + o->por < L->d.n ? j + o->por : L->d.n; j < e; j++) {
-        const Dib *d = &L->d.v[j]; const Geo *g = &L->g.v[d->geo]; const Zona z = zona_de(g, L->w, L->h); if (vacia(z)) continue;
+        const Dib *d = &L->d.v[j]; const Geo *g = geo_de(L, d); const Zona z = zona_de(g, L->w, L->h); if (vacia(z)) continue;
         for (int b = z.y0 / o->alto; b <= (z.y1 - 1) / o->alto; b++) n[b]++;
         if (g->factor >= 1 && (g->tipo == G_TODO || (g->tipo == G_CAJAS && g->n == 1)) && opaco(d)) {
             float y0 = 0, y1 = (float)L->h;
@@ -281,7 +281,7 @@ static void cuenta(void *v, int i, int hilo) {
 static void apunta(void *v, int i, int hilo) {
     Obra *o = v; Lista *L = o->L; (void)hilo; size_t *p = o->ini + (size_t)i * (size_t)o->nb;
     for (size_t j = (size_t)i * o->por, e = j + o->por < L->d.n ? j + o->por : L->d.n; j < e; j++) {
-        const Zona z = zona_de(&L->g.v[L->d.v[j].geo], L->w, L->h); if (vacia(z)) continue;
+        const Zona z = zona_de(geo_de(L, &L->d.v[j]), L->w, L->h); if (vacia(z)) continue;
         for (int b = z.y0 / o->alto; b <= (z.y1 - 1) / o->alto; b++) o->idx[p[b]++] = (uint32_t)j;
     }
 }
@@ -309,7 +309,7 @@ static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t
     const Lista *L = o->L; const int w = L->w, h = B.y1 - B.y0; const Dib *d0 = &L->d.v[ix[0]]; size_t k = 0; int y0 = B.y1, y1 = B.y0, x0 = w, x1 = 0; Zona Z = B; (void)desde;
     const Nivel *r = entra(T, L, lz, d0->clip, B); if (r) { Z.x0 = r->x0; Z.x1 = r->x1; }
     for (; k < n && casan(d0, &L->d.v[ix[k]]); k++) {
-        const Dib *d = &L->d.v[ix[k]]; const Geo *g = &L->g.v[d->geo]; int ll; const Zona z = visible(g, corta(zona_de(g, w, L->h), Z), &ll); if (vacia(z)) continue;
+        const Dib *d = &L->d.v[ix[k]]; const Geo *g = geo_de(L, d); int ll; const Zona z = visible(g, corta(zona_de(g, w, L->h), Z), &ll); if (vacia(z)) continue;
         Geo q = *g; q.factor = 1; const float f = g->factor * d->alfa; cubre(T, &q, z, T->cob, w);
         // se estrena lo que falte de la caja sucia
         const int nx0 = imin(x0, z.x0), nx1 = imax(x1, z.x1), ny0 = imin(y0, z.y0), ny1 = imax(y1, z.y1);
@@ -338,7 +338,7 @@ static void banda(void *v, int b, int hilo) {
         for (size_t j = fin - n; j < fin; j++) {
             if (o->idx[j] < desde) continue;
             if (j + 1 < fin && casan(&L->d.v[o->idx[j]], &L->d.v[o->idx[j + 1]])) { j += juntas(o, T, lz, B, o->idx + j, fin - j, desde) - 1; continue; }
-            const Dib *d = &L->d.v[o->idx[j]]; const Geo *g = &L->g.v[d->geo]; Zona z = corta(zona_de(g, w, L->h), B);
+            const Dib *d = &L->d.v[o->idx[j]]; const Geo *g = geo_de(L, d); Zona z = corta(zona_de(g, w, L->h), B);
             if (vacia(z)) continue;
             const Nivel *r = entra(T, L, lz, d->clip, B); if (r) { z.x0 = imax(z.x0, r->x0); z.x1 = imin(z.x1, r->x1); if (vacia(z)) continue; }
             int ll; z = visible(g, z, &ll); if (vacia(z)) continue;
@@ -380,7 +380,7 @@ void cobertura_aparte(Motor *M, const Geo *g, int w, int h, float *cob, int x0, 
     for (int i = 0; i < hilos_cuantos(); i++) suelta_taller(&a.t[i]);
 }
 static Zona visible_con_recortes(const Lista *L, const Dib *d, int *llena) {
-    Zona z = visible(&L->g.v[d->geo], zona_de(&L->g.v[d->geo], L->w, L->h), llena); int k = 0; *llena &= z.x0 == 0 && z.y0 == 0 && z.x1 == L->w && z.y1 == L->h;
+    Zona z = visible(geo_de(L, d), zona_de(geo_de(L, d), L->w, L->h), llena); int k = 0; *llena &= z.x0 == 0 && z.y0 == 0 && z.x1 == L->w && z.y1 == L->h;
     for (int32_t c = d->clip; c >= 0 && !vacia(z); c = L->c.v[c].padre) { int ll; if (++k > 16) { *llena = 0; break; } z = corta(z, visible(&L->c.v[c].g, zona_de(&L->c.v[c].g, L->w, L->h), &ll)); *llena &= ll; }
     *llena &= z.x0 == 0 && z.y0 == 0 && z.x1 == L->w && z.y1 == L->h;
     return z;
@@ -393,11 +393,11 @@ static void poda(Motor *M, Lista *L) {
     EMPUJA(&M->M, pila).v = L->d.v; pila.v[0].i = 0; pila.v[0].n = L->d.n;
     while (pila.n) {
         const size_t t = pila.n - 1; if (pila.v[t].i == pila.v[t].n) { pila.n--; continue; }
-        Dib d = pila.v[t].v[pila.v[t].i++]; int ll; const Zona z = L->g.v[d.geo].tipo == G_PUNTOS ? (Zona){0, 0, 1, 1} : visible_con_recortes(L, &d, &ll); if (L->g.v[d.geo].tipo == G_PUNTOS) ll = 0;
+        Dib d = pila.v[t].v[pila.v[t].i++]; int ll; const Zona z = geo_de(L, &d)->tipo == G_PUNTOS ? (Zona){0, 0, 1, 1} : visible_con_recortes(L, &d, &ll); if (geo_de(L, &d)->tipo == G_PUNTOS) ll = 0;
         if (vacia(z)) continue;
         if (ll) {
             if (todo == UINT32_MAX) { todo = (uint32_t)L->g.n; EMPUJA(&M->M, L->g) = (Geo){.tipo = G_TODO, .factor = 1}; }
-            d.geo = todo; d.clip = -1;
+            d.geo = todo; d.lista = 0; d.clip = -1;
             if (opaco(&d)) sal.n = 0;
             if (d.pint >= 0 && d.alfa >= 1 && !d.modo && d.masc < 0 && L->p.v[d.pint].tipo == P_PATRON && pila.n < 60) {
                 const size_t n0 = L->d.n; if (patron_aqui(M, L, d.pint)) { const size_t k = L->d.n - n0; Dib *q = pide(&M->M, k * sizeof *q + 8); if (k) memcpy(q, L->d.v + n0, k * sizeof *q); L->d.n = n0; EMPUJA(&M->M, pila).v = q; pila.v[pila.n - 1].i = 0; pila.v[pila.n - 1].n = k; continue; }
@@ -416,7 +416,7 @@ static void pinta_en(Motor *M, Lista *L, float *lz, uint8_t *rgb, int papel) {
     for (size_t i = 0; i < L->p.n; i++) { c[i][0] = L->w; c[i][1] = L->h; c[i][2] = c[i][3] = 0; }
     uint8_t *um = pide0(&M->M, L->m.n + 1);
     for (size_t i = 0; i < L->d.n; i++) {
-        const Dib *d = &L->d.v[i]; Geo *g = &L->g.v[d->geo];
+        const Dib *d = &L->d.v[i]; Geo *g = geo_de(L, d);
         if (g->tipo == G_PUNTOS) ruta_puntos(M, L, g);
         else if (g->n > 200000 && (g->tipo == G_NOCERO) && (M->rutas & R_AGUJAS)) {
             const Zona z = zona_de(g, L->w, L->h); const int w = z.x1 - z.x0, h = z.y1 - z.y0; if (vacia(z)) continue;

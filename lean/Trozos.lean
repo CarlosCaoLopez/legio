@@ -108,3 +108,46 @@ theorem parte_ok (xs ys : List (Op T)) (s : E × List E) :
 
 end Trozos
 #print axioms Trozos.resume_ok
+
+/-! ### El resumen que guarda el C: en vez de un `t` ya compuesto, las órdenes que sobreviven
+
+  De cada nivel de la pila se guardan las matrices, en su orden, y la última orden de cada clase (grosor, fuente, color...).
+  Que baste con eso es que `Nivel` cumple las dos leyes de `Cambio`; lo demás ya está en `resume_ok`. -/
+namespace Trozos
+section
+variable {M K V : Type}
+
+/-- Lo que un trozo le hace a un nivel: `cms`, matrices que se componen en orden; `ult`, lo último que se puso en cada hueco. -/
+structure Nivel (M K V : Type) where
+  (cms : List M) (ult : K → Option V)
+
+/-- El estado gráfico: la matriz y un valor por hueco. `com m x`: el `cm` del PDF, sea cual sea su aritmética (también con redondeo). -/
+def Nivel.act (com : M → M → M) (n : Nivel M K V) (e : M × (K → V)) : M × (K → V) :=
+  (n.cms.foldl com e.1, fun k => (n.ult k).getD (e.2 k))
+
+def Nivel.mul (b a : Nivel M K V) : Nivel M K V :=
+  ⟨a.cms ++ b.cms, fun k => (b.ult k).or (a.ult k)⟩
+
+/-- **TEOREMA.** Repetir solo lo que sobrevive da el mismo estado. No pide que `com` sea asociativa: con `double` no lo es,
+    y por eso el C guarda la lista de matrices y no su producto. -/
+def cambioNivel (com : M → M → M) : Cambio (Nivel M K V) (M × (K → V)) where
+  one := ⟨[], fun _ => none⟩
+  mul := Nivel.mul
+  act := Nivel.act com
+  one_act _ := rfl
+  mul_act b a e := by
+    simp only [Nivel.act, Nivel.mul, List.foldl_append]
+    congr 1; funext k
+    cases b.ult k <;> simp
+
+/-- Lo mismo, dicho para el trozo entero. La condición es la que mira el C: no se cierran más niveles de los abiertos. -/
+theorem nivel_ok (com : M → M → M) (ops : List (Op (Nivel M K V))) (s : (M × (K → V)) × List (M × (K → V)))
+    (h : letI := cambioNivel (K := K) (V := V) com; (resume (M × (K → V)) ops).quita ≤ s.2.length) :
+    letI := cambioNivel (K := K) (V := V) com
+    (resume (M × (K → V)) ops).aplica s = ejecuta ops s := by
+  letI := cambioNivel (K := K) (V := V) com
+  exact resume_ok ops s h
+
+end
+end Trozos
+#print axioms Trozos.nivel_ok
