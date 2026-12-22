@@ -52,6 +52,22 @@ const uint8_t *bytes_flujo(Motor *M, pdf_obj *o, size_t *n) {
     b.p = bytes_de(M, o, &b.n, &b.suelta, &b.ns); size_t i = M->bytes.n; (void)EMPUJA(&M->M, M->bytes); M->bytes.v[i] = b; *n = b.n;
     return b.p;
 }
+// Si algún flujo es grande, se leen todos según se inflan, sin escribir el texto entero. 0: que siga el camino normal.
+enum { CORRIDO = 4 << 20 };
+static int de_corrido(Motor *M, pdf_obj *o, struct Leido *L) {
+    fz_context *ctx = M->ctx; if (!(M->rutas & R_FLUJO)) return 0;
+    const int lista = pdf_is_array(ctx, o), k = lista ? pdf_array_len(ctx, o) : 1; int hay = 0; const double t = ahora_s(); const uint8_t *z; size_t nz;
+    for (int i = 0; i < k && !hay; i++) { pdf_obj *f = lista ? pdf_array_get(ctx, o, i) : o; hay = pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= CORRIDO; }
+    if (!hay) return 0;
+    Parte *p = pide(&M->M, (size_t)k * sizeof *p + 8);
+    for (int i = 0; i < k; i++) {
+        pdf_obj *f = lista ? pdf_array_get(ctx, o, i) : o;
+        if (pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= CORRIDO) p[i] = (Parte){z, nz, 1};
+        else { p[i].z = 0; p[i].p = bytes_flujo(M, f, &p[i].n); }
+    }
+    const int64_t r = lee_partes(p, k, UINT64_C(4) << 30, &L->l, &L->suelta); if (r < 0) return 0;
+    L->ns = r; cronica("  inflar y leer %.1f MB: %.1f ms, %zu órdenes", (double)L->l.n / 1e6, (ahora_s() - t) * 1e3, L->l.ops); return 1;
+}
 const Lexico *contenido_de(Motor *M, pdf_obj *o) {
     fz_context *ctx = M->ctx; const int num = pdf_to_num(ctx, o);
     for (size_t i = 0; num && i < M->leidos.n; i++) if (M->leidos.v[i].num == num) return &M->leidos.v[i].l;
@@ -60,6 +76,7 @@ const Lexico *contenido_de(Motor *M, pdf_obj *o) {
     if (pdf_is_array(ctx, o)) {
         const int k = pdf_array_len(ctx, o);
         if (k > 100000) FALLA("demasiados flujos");
+        if (de_corrido(M, o, L)) return &L->l;
         if (k == 1) t = bytes_de(M, pdf_array_get(ctx, o, 0), &n, &L->suelta, &L->ns);
         else {
             const uint8_t **p = pide(&M->M, (size_t)k * sizeof *p + 8); size_t *tam = pide(&M->M, (size_t)k * 8 + 8); uint8_t **s = pide(&M->M, (size_t)k * 8 + 8); int64_t *ns = pide(&M->M, (size_t)k * 8 + 8);
@@ -81,7 +98,7 @@ const Lexico *contenido_de(Motor *M, pdf_obj *o) {
             memset(q, 0, 64); t = d;
         }
     } else if (!o) { static const uint8_t vacio[64]; t = vacio; }
-    else t = bytes_de(M, o, &n, &L->suelta, &L->ns);
+    else { if (de_corrido(M, o, L)) return &L->l; t = bytes_de(M, o, &n, &L->suelta, &L->ns); }
     const double t0 = ahora_s();
     // fz_terminate_buffer deja un cero detrás; los números se leen con el final a mano, así que basta
     if (!lee_contenido(t, n, &L->l)) FALLA("contenido que no entiende");

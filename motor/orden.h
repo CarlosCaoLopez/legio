@@ -12,11 +12,14 @@ enum Op {
 typedef struct { uint8_t op, txt; uint32_t n; } Orden;
 typedef struct {
     Orden *o; size_t no, co; double *num; size_t nn, cn; float *pt; size_t np, cp;   // malloc
-    size_t ini, fin; int mal; size_t nm; const char *porque;
+    size_t ini, fin; int mal, coment, sabe; const char *porque; uint8_t *dest, *texto; struct Vivero *viv;   // dest: si no es NULL, ahí se copian los operandos de texto
 } Tramo;
-typedef struct { const uint8_t *t; size_t n; Tramo *tr; int ntr; size_t ops; } Lexico;
+typedef struct { const uint8_t *t; size_t n; Tramo *tr; int ntr; size_t ops; struct Losa *losa; int nlosa; } Lexico;   // losas: donde viven los tramos con `viv`
 
 int lee_contenido(const uint8_t *t, size_t n, Lexico *l);   // 0 si algo se sale de lo que entiende; detrás de t[n] hay 32 blancos o ceros
+// Varios flujos seguidos, sin escribirlos enteros: cada parte es texto o zlib/Deflate (`z`). Devuelve cuánto hay que soltar de *suelta, o -1 si no se puede.
+typedef struct { const uint8_t *p; size_t n; int z; } Parte;
+int64_t lee_partes(const Parte *p, int k, uint64_t tope, Lexico *l, uint8_t **suelta);
 void suelta_lexico(Lexico *l);
 // Un número suelto. Devuelve dónde acaba, o NULL.
 const uint8_t *lee_numero(const uint8_t *p, const uint8_t *fin, double *v);
