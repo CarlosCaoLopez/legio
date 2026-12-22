@@ -30,7 +30,7 @@ static int radial(const Som *S, double x, double y, double *t) {   // el mayor s
 static void fila_sombra(void *v, int i, int hilo) {
     const Som *S = v; Capa *c = S->c; const int w = c->w, ss = S->ss, n = w * ss * ss; (void)hilo; float *d = c->p + (size_t)i * (size_t)w * 4;
     if (S->tipo == 1) {
-        double *x = malloc((size_t)n * 16 + 16); float *s = malloc((size_t)n * 12 + 16); if (!x || !s) { free(x); free(s); return; } double *y = x + n;
+        double *x = calloc((size_t)n * 2 + 2, 8); float *s = malloc((size_t)n * 12 + 16); if (!x || !s) { free(x); free(s); return; } double *y = x + n;
         for (int k = 0; k < n; k++) aplica(&S->inv, c->x0 + k / (ss * ss) + (k % ss + 0.5) / ss, c->y0 + i + (k / ss % ss + 0.5) / ss, &x[k], &y[k]);
         evalua(S->f, n, x, y, s);
         const float q = 1.f / (float)(ss * ss); const int nc = S->gris ? 1 : 3;
@@ -74,12 +74,17 @@ static float *con_mips(Motor *M, int n) { size_t t = 0; for (int k = n; k; k /= 
 static void haz_mips(float *p, int n) { for (; n > 1; n /= 2) { float *q = p + (size_t)n * (size_t)n * 4; reduce(q, p, n); p = q; } }
 static Mip elige(const float *p, int n, double lado) { while (n > 1 && n / 2 >= lado) { p += (size_t)n * (size_t)n * 4; n /= 2; } return (Mip){p, n}; }
 typedef struct { Mip t; Mat inv; Capa *c; int ss, repite; double x0, y0, x1, y1, paso[2]; } Mue;   // inv: de píxel a coordenadas 0..1 de la textura
+typedef float V4 __attribute__((vector_size(16), aligned(4)));
 static void fila_mue(void *v, int i, int hilo) {
     const Mue *S = v; Capa *c = S->c; const int n = S->t.n, ss = S->ss; (void)hilo; float *d = c->p + (size_t)i * (size_t)c->w * 4; const float q = 1.f / (float)(ss * ss);
     for (int x = 0; x < c->w; x++, d += 4) for (int k = 0; k < ss * ss; k++) {
         double u, w; aplica(&S->inv, c->x0 + x + (k % ss + 0.5) / ss, c->y0 + i + (k / ss + 0.5) / ss, &u, &w);
         if (S->repite) { u -= floor(u); w -= floor(w); } else if (!(u > -0.5 && u < 1.5 && w > -0.5 && w < 1.5)) continue;
         const float a = (float)(u * n - 0.5), b = (float)(w * n - 0.5), fa = floorf(a), fb = floorf(b), ga = a - fa, gb = b - fb; const int ia = (int)fa, ib = (int)fb;
+        if (ia >= 0 && ib >= 0 && ia + 1 < n && ib + 1 < n) {   // lo normal: los cuatro texeles están dentro
+            const float *s = S->t.p + ((size_t)ib * (size_t)n + (size_t)ia) * 4; const V4 *r0 = (const V4 *)(const void *)s, *r1 = (const V4 *)(const void *)(s + (size_t)n * 4); V4 *z = (V4 *)(void *)d;
+            *z += (r0[0] * (1 - ga) + r0[1] * ga) * (q * (1 - gb)) + (r1[0] * (1 - ga) + r1[1] * ga) * (q * gb); continue;
+        }
         for (int j = 0; j < 4; j++) {
             int X = ia + (j & 1), Y = ib + (j >> 1); const float g = q * (j & 1 ? ga : 1 - ga) * (j >> 1 ? gb : 1 - gb);
             if (S->repite) { X = ((X % n) + n) % n; Y = ((Y % n) + n) % n; } else if (X < 0 || Y < 0 || X >= n || Y >= n) continue;

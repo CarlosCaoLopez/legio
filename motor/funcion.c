@@ -386,7 +386,7 @@ static void evalua_ps(const Funcion *f, int n, const double *x, const double *y,
     if (!r || !P || (f->rondas && !ron)) { memset(sal, 0, (size_t)n * (size_t)f->nsal * 4); free(r); free(P); free(ron); return; }
     memset(r, 0, tot * sizeof(Lote)); if (f->fijas) for (int i = 0; i < f->nd; i++) pon_ktes(f->dis[i], r);
     if (ron) { evalua_rondas(f->rondas, n, x, y, ron); for (int i = 0; i < n; i++) { P[i] = ron[2 * i]; P[N + (size_t)i] = ron[2 * i + 1]; } }
-    else { memcpy(P, x, (size_t)n * 8); if (f->nent > 1) memcpy(P + N, y, (size_t)n * 8); }
+    else { memcpy(P, x, (size_t)n * 8); if (f->nent > 1) for (int i = 0; i < n; i++) P[N + (size_t)i] = y ? y[i] : 0; }
     for (int v = 0; v < f->nv;) {
         if (f->v[v].veces > 1) { tanda(f, &f->v[v], r, r + f->maxreg + 1, P, N, n); v++; continue; }
         int h = v; while (h < f->nv && f->v[h].veces == 1) h++;   // las sueltas seguidas, de un tirón por lote

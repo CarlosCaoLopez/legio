@@ -74,9 +74,14 @@ void reparte(int n, Tarea f, void *ctx) {
 }
 
 // ---- memoria de la página
-struct Bloque { Bloque *sig; size_t n; char pad[48]; };
+// Los bloques se guardan de una página a otra: pedir páginas nuevas al núcleo y estrenarlas cuesta más que dibujar una página normal.
+struct Bloque { Bloque *sig; size_t n; int usado; char pad[44]; };
+static Bloque *libres; static size_t en_libres; enum { GUARDA = 256 << 20 };
 static Bloque *bloque(Memoria *m, size_t n) {
     if (n > m->tope || m->total > m->tope - n) falla(m, "demasiada memoria");
+    n = (n + 65535) & ~(size_t)65535; Bloque **mejor = NULL;
+    for (Bloque **q = &libres; *q; q = &(*q)->sig) if ((*q)->n >= n && (*q)->n <= 2 * n && (!mejor || (*q)->n < (*mejor)->n)) mejor = q;
+    if (mejor) { Bloque *b = *mejor; *mejor = b->sig; en_libres -= b->n; b->usado = 1; b->sig = m->lista; m->lista = b; m->total += b->n; return b; }
     Bloque *b = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (b == MAP_FAILED) falla(m, "no hay memoria");
     b->n = n; b->sig = m->lista; m->lista = b; m->total += n;
@@ -90,9 +95,15 @@ void *pide(Memoria *m, size_t n) {
     void *r = m->p; m->p += n;
     return r;
 }
-void *pide0(Memoria *m, size_t n) { void *p = pide(m, n); if (n <= 1u << 20) memset(p, 0, n); return p; }   // lo grande sale de mmap: ya es cero
+typedef struct { char *p; size_t n; } Cero;
+static void cero(void *v, int i, int hilo) { const Cero *c = v; (void)hilo; const size_t a = (size_t)i << 18; memset(c->p + a, 0, c->n - a < 1u << 18 ? c->n - a : 1u << 18); }
+void *pide0(Memoria *m, size_t n) {                       // lo grande recién salido de mmap ya es cero
+    void *p = pide(m, n); if (n <= 1u << 20) { memset(p, 0, n); return p; }
+    if (m->lista->usado) { Cero c = {p, n}; reparte((int)((n + (1u << 18) - 1) >> 18), cero, &c); }
+    return p;
+}
 void suelta_todo(Memoria *m) {
-    for (Bloque *b = m->lista, *s; b; b = s) { s = b->sig; munmap(b, b->n); }
+    for (Bloque *b = m->lista, *s; b; b = s) { s = b->sig; if (b->n <= GUARDA - en_libres) { en_libres += b->n; b->sig = libres; libres = b; } else munmap(b, b->n); }
     m->lista = NULL; m->p = m->fin = NULL; m->total = 0;
 }
 void falla(Memoria *m, const char *motivo) { m->lanza(m->quien, motivo); abort(); }

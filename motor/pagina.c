@@ -45,15 +45,6 @@ void documento_cierra(Documento *d) {
     free(d->rgb); free(d);
 }
 
-static int por_defecto_rgb(uint8_t *d, const float *s, int n) {
-    for (int i = 0; i < n; i++) for (int k = 0; k < 3; k++) { const float v = s[4 * i + k] + (1 - s[4 * i + 3]); d[3 * i + k] = (uint8_t)(acota01(v) * 255.f + 0.5f); }
-    return 0;
-}
-typedef struct { float *p; int w; } Papel;
-static void blanco(void *v, int i, int hilo) { const Papel *q = v; (void)hilo; for (float *p = q->p + (size_t)i * (size_t)q->w * 4, *f = p + (size_t)q->w * 4; p < f; p++) *p = 1; }
-typedef struct { const float *l; uint8_t *rgb; int w, h; } Sal;
-static void sal(void *v, int i, int hilo) { Sal *s = v; (void)hilo; for (int y = i * 32; y < imin(s->h, i * 32 + 32); y++) por_defecto_rgb(s->rgb + (size_t)y * (size_t)s->w * 3, s->l + (size_t)y * (size_t)s->w * 4, s->w); }
-
 static uint32_t rutas_activas(void) {                     // MOTOR_SIN=puntos,rondas,... apaga rutas: para las pruebas
     static const struct { const char *n; uint32_t r; } R[] = {{"puntos", R_PUNTOS}, {"rondas", R_RONDAS}, {"recortes", R_RECORTES}, {"cadena", R_CADENA}, {"agujas", R_AGUJAS}, {"bucle", R_BUCLE}, {"texturas", R_TEXTURAS}};
     uint32_t r = R_TODAS; const char *s = getenv("MOTOR_SIN");
@@ -112,12 +103,9 @@ static int propio(Documento *d, int n, int lado, Imagen *im) {
         const double t1 = ahora_s();
         interpreta(M, &L, lx, res, m, NULL, -1);
         const double t2 = ahora_s();
-        float *lz = pide0(&M->M, (size_t)W * (size_t)H * 16);
         // Sin /Group, la página se mezcla directamente sobre el papel; con él, es un grupo aislado que se pone sobre blanco al final.
-        if (!pdf_dict_get(ctx, pag, PDF_NAME(Group))) reparte(H, blanco, &(Papel){lz, W});
-        pinta(M, &L, lz);
+        pinta_pagina(M, &L, !pdf_dict_get(ctx, pag, PDF_NAME(Group)), d->rgb);
         const double t3 = ahora_s();
-        Sal s = {lz, d->rgb, W, H}; reparte((H + 31) / 32, sal, &s);
         im->w = W; im->h = H; im->wpt = w; im->hpt = h; im->quien = "propio";
         cronica("página %d: leer %.2f, interpretar %.2f, pintar %.2f ms; %zu dibujos", n, (t1 - t0) * 1e3, (t2 - t1) * 1e3, (t3 - t2) * 1e3, L.d.n);
         bien = 1;

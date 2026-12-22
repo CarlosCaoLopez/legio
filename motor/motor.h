@@ -55,6 +55,7 @@ void recorta_junto(Motor *M, Lista *L, int32_t *clip, Mat m, const double r[4]);
 void motor_suelta(Motor *M);
 // pinta.c
 void pinta(Motor *M, Lista *L, float *lienzo);            // lienzo: w*h*4, premultiplicado; pinta encima de lo que haya
+void pinta_pagina(Motor *M, Lista *L, int papel, uint8_t *rgb);   // papel: se parte de blanco opaco; si no, transparente y al final sobre blanco
 void cobertura_aparte(Motor *M, const Geo *g, int w, int h, float *cob, int x0, int y0, int cw, int ch);
 void prepara_filas(Motor *M, Geo *g);
 // capas.c

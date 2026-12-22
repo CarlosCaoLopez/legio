@@ -7,7 +7,7 @@ typedef struct { int x0, y0, x1, y1; } Zona;
 typedef struct { float x; int d; } Cruce;
 // Lo de cada hilo. acu: diferencias por fila; cob: cobertura de la pieza; rec: recortes ya multiplicados.
 typedef struct {
-    float *acu, *cob, *lin; int w, h; Cruce *cr; size_t ccr;
+    float *acu, *cob, *lin, *bl; int w, h; Cruce *cr; size_t ccr;
     struct { int32_t id; int uso, x0, x1, todo; float *p; } rec[CACHE]; int reloj, banda;
     float *sum, *tot, *res;                               // piezas seguidas del mismo color: suma, cobertura total y lo que dejan pasar
 } Taller;
@@ -240,7 +240,7 @@ static void mezcla(float *d, const float *cob, int n, const float *rgb, const fl
 }
 
 // ---- bandas
-typedef struct { Motor *M; Lista *L; float *lz; int nb, nt; size_t por; uint32_t *n, *corte, *idx; size_t *ini; Taller *t; } Obra;
+typedef struct { Motor *M; Lista *L; float *lz; uint8_t *rgb; int papel; int nb, nt; size_t por; uint32_t *n, *corte, *idx; size_t *ini; Taller *t; } Obra;
 static int opaco(const Dib *d) { return d->alfa >= 1 && !d->modo && d->masc < 0 && d->pint < 0 && d->clip < 0; }
 static void cuenta(void *v, int i, int hilo) {
     Obra *o = v; Lista *L = o->L; (void)hilo; uint32_t *n = o->n + (size_t)i * (size_t)o->nb, *c = o->corte + (size_t)i * (size_t)o->nb;
@@ -264,7 +264,7 @@ static void apunta(void *v, int i, int hilo) {
 // Piezas seguidas del mismo color y con el mismo recorte. Mezclarlas de una en una deja ver el fondo en las juntas (a + b - ab); si en el
 // píxel no suman más de 1, no se pisan y lo exacto es la suma. Si se pisan, lo mismo que mezclarlas en orden: 1 - prod(1 - a).
 static int casan(const Dib *a, const Dib *b) { return a->pint < 0 && b->pint < 0 && !a->modo && !b->modo && a->clip == b->clip && a->masc == b->masc && !memcmp(a->rgb, b->rgb, 12); }
-static size_t juntas(const Obra *o, Taller *T, Zona B, const uint32_t *ix, size_t n, uint32_t desde) {
+static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t *ix, size_t n, uint32_t desde) {
     const Lista *L = o->L; const int w = L->w, h = B.y1 - B.y0; const Dib *d0 = &L->d.v[ix[0]]; size_t k = 0; int r = -1, y0 = B.y1, y1 = B.y0, x0 = w, x1 = 0; Zona Z = B; (void)desde;
     if (d0->clip >= 0) { r = recorte_de(T, L, d0->clip, B); Z.x0 = T->rec[r].x0; Z.x1 = T->rec[r].x1; if (T->rec[r].todo) r = -1; }
     for (; k < n && casan(d0, &L->d.v[ix[k]]); k++) {
@@ -282,19 +282,21 @@ static size_t juntas(const Obra *o, Taller *T, Zona B, const uint32_t *ix, size_
         for (int x = x0; x < x1; x++) c[x - x0] = C[x] <= 1.002f ? (S[x] < 1 ? S[x] : 1) : 1 - P[x];
         if (r >= 0) { const float *q = T->rec[r].p + (y - B.y0) * w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; }
         if (d0->masc >= 0) { const float *q = L->m.v[d0->masc].p; if (q) { q += (size_t)y * (size_t)w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; } }
-        if (x1 > x0) mezcla(o->lz + ((size_t)y * (size_t)w + (size_t)x0) * 4, c, x1 - x0, d0->rgb, NULL, 1, 0);
+        if (x1 > x0) mezcla(lz + ((ptrdiff_t)(y - B.y0) * w + x0) * 4, c, x1 - x0, d0->rgb, NULL, 1, 0);
     }
     return k;
 }
 static void banda(void *v, int b, int hilo) {
     Obra *o = v; Lista *L = o->L; Taller *T = &o->t[hilo]; const int w = L->w; const Zona B = {0, b * ALTO, w, imin(L->h, b * ALTO + ALTO)};
+    float *lz = o->rgb ? T->bl : o->lz + (size_t)B.y0 * (size_t)w * 4;   // la página no se guarda entera en coma flotante: cada banda, en la suya
+    if (o->rgb) { const size_t n = (size_t)(B.y1 - B.y0) * (size_t)w * 4; if (o->papel) for (size_t i = 0; i < n; i++) lz[i] = 1; else memset(lz, 0, n * 4); }
     uint32_t desde = 0; T->banda = b; for (int i = 0; i < CACHE; i++) { T->rec[i].id = -1; T->rec[i].uso = 0; }
     for (int i = 0; i < o->nt; i++) { const uint32_t c = o->corte[(size_t)i * (size_t)o->nb + (size_t)b]; if (c) desde = c - 1; }
     for (int i = 0; i < o->nt; i++) {
         const size_t fin = o->ini[(size_t)i * (size_t)o->nb + (size_t)b], n = o->n[(size_t)i * (size_t)o->nb + (size_t)b];
         for (size_t j = fin - n; j < fin; j++) {
             if (o->idx[j] < desde) continue;
-            if (j + 1 < fin && casan(&L->d.v[o->idx[j]], &L->d.v[o->idx[j + 1]])) { j += juntas(o, T, B, o->idx + j, fin - j, desde) - 1; continue; }
+            if (j + 1 < fin && casan(&L->d.v[o->idx[j]], &L->d.v[o->idx[j + 1]])) { j += juntas(o, T, lz, B, o->idx + j, fin - j, desde) - 1; continue; }
             const Dib *d = &L->d.v[o->idx[j]]; const Geo *g = &L->g.v[d->geo]; Zona z = corta(zona_de(g, w, L->h), B); int r = -1;
             if (vacia(z)) continue;
             if (d->clip >= 0) { r = recorte_de(T, L, d->clip, B); z.x0 = imax(z.x0, T->rec[r].x0); z.x1 = imin(z.x1, T->rec[r].x1); if (vacia(z)) continue; if (T->rec[r].todo) r = -1; }
@@ -305,16 +307,20 @@ static void banda(void *v, int b, int hilo) {
                 float *c = T->cob + (y - z.y0) * w; const int n1 = z.x1 - z.x0;
                 if (r >= 0) { const float *q = T->rec[r].p + (y - B.y0) * w + z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; }
                 if (d->masc >= 0) { const float *q = L->m.v[d->masc].p; if (q) { q += (size_t)y * (size_t)w + (size_t)z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; } }
-                mezcla(o->lz + ((size_t)y * (size_t)w + (size_t)z.x0) * 4, c, n1, d->rgb, cp ? cp->p + ((size_t)(y - cp->y0) * (size_t)cp->w + (size_t)(z.x0 - cp->x0)) * 4 : NULL, d->alfa, d->modo);
+                mezcla(lz + ((ptrdiff_t)(y - B.y0) * w + z.x0) * 4, c, n1, d->rgb, cp ? cp->p + ((size_t)(y - cp->y0) * (size_t)cp->w + (size_t)(z.x0 - cp->x0)) * 4 : NULL, d->alfa, d->modo);
             }
         }
+    }
+    if (o->rgb) {
+        uint8_t *d = o->rgb + (size_t)B.y0 * (size_t)w * 3; const int n = (B.y1 - B.y0) * w;
+        for (int i = 0; i < n; i++) { const float t = 1 - lz[4 * i + 3]; for (int k = 0; k < 3; k++) d[3 * i + k] = (uint8_t)(int)(acota01(lz[4 * i + k] + t) * 255.f + 0.5f); }
     }
 }
 static Taller *talleres(Motor *M, int w) {
     const int nh = hilos_cuantos(); Taller *t = pide0(&M->M, (size_t)nh * sizeof *t);
     for (int i = 0; i < nh; i++) {
         const size_t f = (size_t)(w + 2) * ALTO * sizeof(float);
-        t[i].w = w; t[i].acu = pide(&M->M, f); t[i].cob = pide(&M->M, f); t[i].lin = pide(&M->M, f); t[i].sum = pide(&M->M, f); t[i].tot = pide(&M->M, f); t[i].res = pide(&M->M, f);
+        t[i].w = w; t[i].acu = pide(&M->M, f); t[i].cob = pide(&M->M, f); t[i].lin = pide(&M->M, f); t[i].sum = pide(&M->M, f); t[i].tot = pide(&M->M, f); t[i].res = pide(&M->M, f); t[i].bl = pide(&M->M, f * 4);
         for (int k = 0; k < CACHE; k++) { t[i].rec[k].p = pide(&M->M, f); t[i].rec[k].id = -1; }
     }
     return t;
@@ -348,8 +354,8 @@ static Zona visible_con_recortes(const Lista *L, const Dib *d) {
     for (int32_t c = d->clip; c >= 0 && k < 16 && !vacia(z); c = L->c.v[c].padre, k++) z = corta(z, visible(&L->c.v[c].g, zona_de(&L->c.v[c].g, L->w, L->h)));
     return z;
 }
-void pinta(Motor *M, Lista *L, float *lz) {
-    if (!L->d.n) return;
+static void pinta_en(Motor *M, Lista *L, float *lz, uint8_t *rgb, int papel) {
+    if (!L->d.n && !rgb) return;
     if (M->rutas & R_RECORTES) ruta_recortes(M, L);
     // lo que cada pintura tiene que cubrir
     int (*c)[4] = pide(&M->M, (L->p.n + 1) * sizeof *c);
@@ -368,7 +374,7 @@ void pinta(Motor *M, Lista *L, float *lz) {
     }
     for (size_t i = 0; i < L->p.n; i++) if (c[i][0] < c[i][2] && c[i][1] < c[i][3]) prepara_pintura(M, L, &L->p.v[i], c[i]);
     for (size_t i = 0; i < L->m.n; i++) if (um[i]) prepara_mascara(M, L, &L->m.v[i]);
-    Obra o = {.M = M, .L = L, .lz = lz, .nb = (L->h + ALTO - 1) / ALTO};
+    Obra o = {.M = M, .L = L, .lz = lz, .rgb = rgb, .papel = papel, .nb = (L->h + ALTO - 1) / ALTO};
     o.nt = L->d.n < 20000 ? 1 : hilos_cuantos() * 4; o.por = (L->d.n + (size_t)o.nt - 1) / (size_t)o.nt;
     const size_t nn = (size_t)o.nt * (size_t)o.nb;
     o.n = pide0(&M->M, nn * 4); o.corte = pide0(&M->M, nn * 4); o.ini = pide(&M->M, nn * 8);
@@ -380,3 +386,5 @@ void pinta(Motor *M, Lista *L, float *lz) {
     if (o.nb > 1 && L->trabajo + tot < 64 && L->w * L->h < 40000) for (int b = 0; b < o.nb; b++) banda(&o, b, 0); else reparte(o.nb, banda, &o);
     for (int i = 0; i < hilos_cuantos(); i++) free(o.t[i].cr);
 }
+void pinta(Motor *M, Lista *L, float *lz) { pinta_en(M, L, lz, NULL, 0); }
+void pinta_pagina(Motor *M, Lista *L, int papel, uint8_t *rgb) { pinta_en(M, L, NULL, rgb, papel); }
