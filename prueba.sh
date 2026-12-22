@@ -27,6 +27,9 @@ python3 pruebas/enorme.py ./lema
 python3 pruebas/numeros.py ./lema
 dice "Lo que se comparte entre páginas"
 python3 pruebas/paginas.py ./lema | tail -1; python3 pruebas/paginas.py ./lema-asan | tail -1
+dice "Leer el contenido según se infla"
+python3 pruebas/corrido.py ./lema | tail -1; python3 pruebas/corrido.py ./lema-asan | tail -1
+MOTOR_CORRIDO=1 python3 pruebas/rotos.py | tail -1; MOTOR_CORRIDO=1 python3 pruebas/rotos.py --memoria --binario ./lema-asan | tail -1
 dice "La arena: conformidad"
 [ -d "${ARENA:-.trabajo/arena}" ] || banco/arena.sh copia > /dev/null 2>&1
 (cd "${ARENA:-.trabajo/arena}" && python3 conforme.py todos > /dev/null && python3 hostil.py todos > /dev/null)

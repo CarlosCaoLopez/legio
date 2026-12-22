@@ -8,5 +8,5 @@ Interpretar a la vez los trozos de un contenido grande (más de 8 MB).
 - **Emitido y a mano:** Nada emitido. A mano: `por_trozos` en `motor/escena.c`. Que cada orden caiga en el hueco que le toca está probado, no demostrado.
 - **Si falla:** Desde el primer trozo que no se puede repartir, en serie con el estado exacto. Si un trozo no acaba donde se suponía, o hay menos de 4, todo en serie. Una fuente o un glifo que falta repite ese trozo en el hilo principal.
 - **PDFs que la rompen** (`python3 pruebas/rotos.py trozos`; con la ruta y sin ella, los mismos bytes): hondo, path-entre-trozos, letra-nueva, Q-de-mas, recorte-en-medio, gs-en-medio, texto-sin-cerrar, orden-desconocida, matrices-seguidas, fuente-que-falta, muchos-q. Además, 60 contenidos al azar con 2 a 16 hilos: 0 distintos.
-- **Tiempos:** abismo, 2268 → 1318 ms de mediana (21 tomas alternadas, Ryzen 7 4800HS). Un path que ocupa cien tramos sigue yendo en un solo hilo, y es lo que ahora marca el tiempo.
-- **Probado y quitado:** guardar lo leído en bloques grandes por hilo (leer pasó de 165 a 225 ms) y un búfer de texto fijo por hilo (3 ms más en todos los PDFs).
+- **Tiempos:** abismo, 2268 → 1318 ms de mediana (21 tomas alternadas, Ryzen 7 4800HS). Los paths de muchos tramos que solo se trazan se parten por subcaminos (`faena_larga`), y cada parte se hace por lotes de 4.096 órdenes.
+- **Probado y quitado:** guardar lo leído en bloques grandes por hilo (leer pasó de 165 a 225 ms; con la ruta `corrido` sí gana, `medidas/corrido.md`) y un búfer de texto fijo por hilo (3 ms más en todos los PDFs).

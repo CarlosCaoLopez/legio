@@ -32,3 +32,8 @@ gigapixel, 22 bytes de ±1: suma en `float` y el orden cambia (está en la ficha
 
 La primera pasada daba 118 distintos de 1.232 y sacó dos fallos del motor, que ya estaban en `d5a02ec`: puntos partidos por un corte de la lectura, y
 piezas del mismo color que no se sumaban a los dos lados de un corte (`issue12810`, hasta 71 niveles).
+
+## Páginas sueltas o seguidas
+
+Las cuatro primeras páginas de los 1.133 PDFs, en un proceso y una a una: 1.303 páginas, 1 distinta (`pr4922.pdf`, página 2, un «3» de otra fuente). Es de MuPDF: su
+lector tal cual da las mismas 273 diferencias. Va a la reserva por una fuente Type3 y lo que cambia es lo que ya hay en su caché de glifos.

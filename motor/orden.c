@@ -61,7 +61,7 @@ static int cual(uint32_t k) {
     return O_OTRO;
 }
 // Los vectores de un tramo salen de malloc o, si se lee según se infla, de losas del hilo: el tramo abierto tiene todo lo que queda de la suya, así que
-// casi nunca se copia al crecer, los fallos de página son de 2 MB y se suelta todo en unas pocas llamadas (medidas/flujo.md).
+// casi nunca se copia al crecer, los fallos de página son de 2 MB y se suelta todo en unas pocas llamadas (medidas/corrido.md).
 enum { LOSA = 16 << 20, LOSA_AL = 2 << 20 };
 typedef struct Losa { uint8_t *p; size_t n; } Losa;       // lo pedido a mmap
 typedef struct Vivero { Losa *v; int n, c; struct { uint8_t *libre, *fin; } k[3]; } Vivero;

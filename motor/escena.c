@@ -53,16 +53,17 @@ const uint8_t *bytes_flujo(Motor *M, pdf_obj *o, size_t *n) {
     return b.p;
 }
 // Si algún flujo es grande, se leen todos según se inflan, sin escribir el texto entero. 0: que siga el camino normal.
-enum { CORRIDO = 4 << 20 };
+static size_t corrido(void) { const char *s = getenv("MOTOR_CORRIDO"); return s ? (size_t)strtoull(s, NULL, 10) : (size_t)4 << 20; }   // desde cuántos bytes comprimidos; la variable es para las pruebas
 static int de_corrido(Motor *M, pdf_obj *o, struct Leido *L) {
-    fz_context *ctx = M->ctx; if (!(M->rutas & R_FLUJO)) return 0;
+    fz_context *ctx = M->ctx; if (!(M->rutas & R_CORRIDO)) return 0;
+    const size_t gordo = corrido();
     const int lista = pdf_is_array(ctx, o), k = lista ? pdf_array_len(ctx, o) : 1; int hay = 0; const double t = ahora_s(); const uint8_t *z; size_t nz;
-    for (int i = 0; i < k && !hay; i++) { pdf_obj *f = lista ? pdf_array_get(ctx, o, i) : o; hay = pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= CORRIDO; }
+    for (int i = 0; i < k && !hay; i++) { pdf_obj *f = lista ? pdf_array_get(ctx, o, i) : o; hay = pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= gordo; }
     if (!hay) return 0;
     Parte *p = pide(&M->M, (size_t)k * sizeof *p + 8);
     for (int i = 0; i < k; i++) {
         pdf_obj *f = lista ? pdf_array_get(ctx, o, i) : o;
-        if (pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= CORRIDO) p[i] = (Parte){z, nz, 1};
+        if (pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= gordo) p[i] = (Parte){z, nz, 1};
         else { p[i].z = 0; p[i].p = bytes_flujo(M, f, &p[i].n); }
     }
     const int64_t r = lee_partes(p, k, UINT64_C(4) << 30, &L->l, &L->suelta); if (r < 0) return 0;
