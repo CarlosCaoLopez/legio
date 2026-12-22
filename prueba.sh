@@ -21,7 +21,7 @@ dice "Inflar por trozos contra zlib, con flujos estropeados"
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/inflar_prueba.c motor/inflar.c motor/hilos.c -o "$t/inflar" -lz -lm; "$t/inflar" -m "${MUTACIONES_Z:-10000}" 7
 dice "PDFs que rompen cada condición"
 python3 pruebas/rotos.py --guarda | tee "$t/r" | tail -1; ! grep -E "salta y no|no salta|cambia|no es |no se parece|cae" "$t/r"
-python3 pruebas/rotos.py --binario ./lema-asan | tail -1
+python3 pruebas/rotos.py --memoria --binario ./lema-asan > "$t/r" || { cat "$t/r"; exit 1; }; tail -1 "$t/r"
 dice "La arena: conformidad"
 [ -d "${ARENA:-.trabajo/arena}" ] || banco/arena.sh copia > /dev/null 2>&1
 (cd "${ARENA:-.trabajo/arena}" && python3 conforme.py todos > /dev/null && python3 hostil.py todos > /dev/null)

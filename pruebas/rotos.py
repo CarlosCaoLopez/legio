@@ -11,7 +11,7 @@ import numpy as np
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser(); ap.add_argument('--binario', default=os.path.join(AQUI, '../lema'))
-ap.add_argument('--guarda', action='store_true', help='deja los PDFs en pruebas/rotos'); ap.add_argument('rutas', nargs='*')
+ap.add_argument('--memoria', action='store_true', help='solo busca avisos de ASan y UBSan: con y sin la ruta, sin comparar'); ap.add_argument('--guarda', action='store_true', help='deja los PDFs en pruebas/rotos'); ap.add_argument('rutas', nargs='*')
 A = ap.parse_args(); LADO = 400
 
 
@@ -298,7 +298,10 @@ with tempfile.TemporaryDirectory() as t:
         if A.guarda: os.makedirs(AQUI + '/rotos', exist_ok=True); open(f'{AQUI}/rotos/{ruta}-{nombre}.pdf', 'wb').write(datos)
         x, e, rc = dibuja(f, t + '/x', pg); si = bool(re.search(SALTA.get(ruta, '$^'), e, re.M)); res = 'a la reserva' in e
         if rc < 0: q.append(f'cae con la señal {-rc}')
+        if A.memoria: e += dibuja(f, t + '/y', pg, MOTOR_SIN=ruta)[1] if ruta in APAGABLE else ''
+        if 'Sanitizer' in e or 'runtime error' in e: q.append('avisa: ' + next(l for l in e.splitlines() if 'Sanitizer' in l or 'runtime error' in l))
         if salta is not None and si != bool(salta): q.append('salta y no debía' if si else 'no salta')
+        if A.memoria: mal += bool(q); print(f'{ruta:12s}{nombre:24s}  {"; ".join(q)}', flush=True); continue
         d1 = dif(x, dibuja(f, t + '/y', pg, MOTOR_SIN=ruta)[0]) if ruta in APAGABLE else 0
         if d1 > k.get('tope', 1.5): q.append('cambia sin la ruta')
         d2 = d3 = None
