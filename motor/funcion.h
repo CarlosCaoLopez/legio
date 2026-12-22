@@ -1,7 +1,7 @@
 // Funciones de PDF. Las de tipo 4 se compilan a trozos sin saltos: cada trozo es una lista de operaciones sobre la pila.
 #pragma once
 #include "motor.h"
-enum { LOTE = 32 };
+enum { LOTE = 64 };
 enum { F_CONST, F_ENT, F_ADD, F_MUL, F_NEG, F_DIV, F_IDIV, F_MOD, F_LT, F_LE, F_EQ, F_NOT, F_Y, F_O, F_XO, F_INOT, F_IY, F_IO, F_IXO, F_DESP,
        F_SEL, F_ABS, F_SQRT, F_SIN, F_COS, F_ATAN, F_EXP, F_LN, F_LOG, F_TRUNC, F_SUELO, F_TECHO, F_REDON };
 typedef struct { uint8_t op, logico; int32_t a, b, c; double k; } Nodo;   // forma normal: grafo sin repetidos
@@ -17,7 +17,7 @@ struct Funcion {
     int tipo, nent, nsal; double dom[4], ran[16]; int hay_ran;
     double c0[4], c1[4], N;                               // tipo 2
     int k; Funcion **sub; double *lim, *cod;              // tipo 3
-    int nt; Trozo **t; int nv; Vuelta *v; size_t ops; int maxreg, maxpila, bucles;   // tipo 4
+    int nt; Trozo **t; int nv; Vuelta *v; size_t ops; int maxreg, maxpila, bucles, fijas, nd; Trozo **dis;   // tipo 4
     Rondas *rondas;
 };
 // Órdenes de PostScript ya leídas, para las rutas que miran la función entera.

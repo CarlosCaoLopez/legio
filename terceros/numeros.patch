@@ -1,0 +1,11 @@
+--- a/source/pdf/pdf-lex.c
++++ b/source/pdf/pdf-lex.c
+@@ -253,7 +253,7 @@
+ 		 * handling of broken numbers. As such, we
+ 		 * spot common broken cases and call an
+ 		 * acrobat compatible routine where required. */
+-		if (neg > 1 || isreal - buf->scratch >= 10)
++		if (neg > 1) /* un real con diez cifras o más antes del punto es válido y no se satura */
+ 			buf->f = acrobat_compatible_atof(buf->scratch);
+ 		else
+ 			buf->f = fz_atof(buf->scratch);
