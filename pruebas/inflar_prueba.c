@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
             free(j);
         }
         printf("%ld entradas: aceptadas %ld, distintas de zlib %ld, una acepta y la otra no %ld\n", N, acepta, distintos, sin);
-        free(q); free(a); free(t);
+        free(q); free(a); free(z); free(t);
         return distintos != 0 || sin != 0;
     }
     int mal = 0;

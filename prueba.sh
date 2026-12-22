@@ -25,11 +25,8 @@ python3 pruebas/rotos.py --binario ./lema-asan | tail -1
 dice "La arena: conformidad"
 [ -d "${ARENA:-.trabajo/arena}" ] || banco/arena.sh copia > /dev/null 2>&1
 (cd "${ARENA:-.trabajo/arena}" && python3 conforme.py todos > /dev/null && python3 hostil.py todos > /dev/null)
-banco/arena.sh conformidad | tee "$t/c" | tail -3
-python3 - "$t/c" <<'P'
-import re, sys
-r = re.findall(r'(\d+)\s*/\s*(\d+)', open(sys.argv[1]).read()); sys.exit(not r or r[-1][0] != r[-1][1])
-P
+banco/arena.sh conformidad > "$t/c"
+awk '$1 == "lema" { n++; if ($3 == "bien") b++; else print } END { print b " de " n; exit !(n >= 56 && b == n) }' "$t/c"
 dice "El mismo dibujo escrito de otra forma, y sin rutas"
 n=2; [ "${1:-}" != todo ] || n=20
 python3 banco/metamorfico.py --semillas "$n" | tail -1 | tee "$t/m"; grep -q " 0 fallos" "$t/m"
