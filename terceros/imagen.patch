@@ -1,0 +1,22 @@
+--- a/source/fitz/image.c
++++ b/source/fitz/image.c
+@@ -970,7 +970,7 @@
+ {
+ 	(void)arg;
+ 
+-	if ((subarea->x1-subarea->x0)*(subarea->y1-subarea->y0) >= (w*h/10)*9)
++	if ((int64_t)(subarea->x1-subarea->x0)*(subarea->y1-subarea->y0) >= ((int64_t)w*h/10)*9)
+ 	{
+ 		/* Either no subarea specified, or a subarea 90% or more of the
+ 		 * whole area specified. Use the whole image. */
+@@ -1275,6 +1275,10 @@
+ 	assert(mask == NULL || mask->mask == NULL);
+ 	assert(size >= sizeof(fz_image));
+ 
++	/* Mas abajo se suman hasta 64 a w y h, y se multiplican en int. */
++	if (w < 0 || h < 0 || w > 1<<30 || h > 1<<30)
++		fz_throw(ctx, FZ_ERROR_LIMIT, "image dimensions too large");
++
+ 	image = Memento_label(fz_calloc(ctx, 1, size), "fz_image");
+ 	FZ_INIT_KEY_STORABLE(image, 1, fz_drop_image_imp);
+ 	image->drop_image = drop;

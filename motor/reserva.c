@@ -1,6 +1,8 @@
 #include "comun.h"
 #include "reserva.h"
+#include <errno.h>
 #include <pthread.h>
+#include <time.h>
 #ifdef __APPLE__
 #include <malloc/malloc.h>
 #define TAMANO(p) malloc_size(p)
@@ -43,6 +45,21 @@ fz_context *reserva_contexto(void) {
 }
 void reserva_suelta(void) { for (int i = 0; i < MAX_CTX; i++) { fz_drop_context(copia[i]); copia[i] = NULL; } fz_drop_context(base); base = NULL; }
 
+// Plazo: MuPDF dibuja a fuerza bruta, y hay ficheros que no acabarían nunca. Pasado, se le pide que pare y la página da un error limpio.
+static struct { pthread_mutex_t m; pthread_cond_t c; int en, vencido; struct timespec fin; fz_cookie g[MAX_CTX + 1]; } P = {.m = PTHREAD_MUTEX_INITIALIZER, .c = PTHREAD_COND_INITIALIZER};
+static void *vigila(void *v) {
+    (void)v; pthread_mutex_lock(&P.m);
+    while (P.en) if (pthread_cond_timedwait(&P.c, &P.m, &P.fin) == ETIMEDOUT && P.en) { P.vencido = 1; for (int i = 0; i <= MAX_CTX; i++) P.g[i].abort = 1; break; }
+    pthread_mutex_unlock(&P.m); return NULL;
+}
+static int plazo_empieza(pthread_t *h) {
+    const char *e = getenv("MOTOR_PLAZO"); const int s = e ? atoi(e) : 280; memset(P.g, 0, sizeof P.g); P.vencido = 0; P.en = 1;
+    clock_gettime(CLOCK_REALTIME, &P.fin); P.fin.tv_sec += s > 0 ? s : 1;
+    if (pthread_create(h, NULL, vigila, NULL)) { P.en = 0; return 0; }
+    return 1;
+}
+static void plazo_acaba(pthread_t h) { pthread_mutex_lock(&P.m); P.en = 0; pthread_cond_signal(&P.c); pthread_mutex_unlock(&P.m); pthread_join(h, NULL); }
+
 typedef struct { fz_display_list *l; fz_matrix m; int w, h, k; uint8_t *rgb; atomic_int mal; } Obra;
 static void a_rgb(fz_context *c, fz_pixmap *p, int y0, int w, uint8_t *rgb) {
     const int alto = fz_pixmap_height(c, p); const ptrdiff_t paso = fz_pixmap_stride(c, p); const uint8_t *s = fz_pixmap_samples(c, p);
@@ -57,39 +74,47 @@ static void banda(void *v, int i, int hilo) {
         p = fz_new_pixmap_with_bbox(c, fz_device_rgb(c), fz_make_irect(0, y0, o->w, y1), NULL, 0);
         fz_clear_pixmap_with_value(c, p, 255);
         d = fz_new_draw_device(c, fz_identity, p);
-        fz_run_display_list(c, o->l, d, o->m, fz_make_rect(0, (float)y0, (float)o->w, (float)y1), NULL);
+        fz_run_display_list(c, o->l, d, o->m, fz_make_rect(0, (float)y0, (float)o->w, (float)y1), &P.g[hilo]);
         fz_close_device(c, d);
         a_rgb(c, p, y0, o->w, o->rgb);
     }
     fz_always(c) { fz_drop_device(c, d); fz_drop_pixmap(c, p); }
     fz_catch(c) { fz_report_error(c); atomic_store(&o->mal, 1); }
 }
-int reserva_dibuja(fz_context *ctx, fz_page *page, fz_matrix m, int w, int h, uint8_t *rgb) {
+static int dibuja(fz_context *ctx, fz_page *page, fz_matrix m, int w, int h, uint8_t *rgb) {
     fz_display_list *l = NULL; fz_device *d = NULL; fz_pixmap *p = NULL; int bien = 0;
     fz_var(l); fz_var(d); fz_var(p); fz_var(bien);
     const int nh = imin(hilos_cuantos(), MAX_CTX);
     for (int i = 1; i < nh; i++) if (!copia[i] && !(copia[i] = fz_clone_context(base))) return 0;
     if (nh > 1) {
         fz_try(ctx) {
-            l = fz_new_display_list_from_page(ctx, page);
+            l = fz_new_display_list(ctx, fz_bound_page(ctx, page)); d = fz_new_list_device(ctx, l); fz_run_page(ctx, page, d, fz_identity, &P.g[MAX_CTX]); fz_close_device(ctx, d);
             Obra o = {.l = l, .m = m, .w = w, .h = h, .k = nh, .rgb = rgb};
             reparte(o.k, banda, &o);
             bien = !atomic_load(&o.mal);
         }
-        fz_always(ctx) fz_drop_display_list(ctx, l);
+        fz_always(ctx) { fz_drop_device(ctx, d); d = NULL; fz_drop_display_list(ctx, l); }
         fz_catch(ctx) { fz_report_error(ctx); bien = 0; }
-        if (bien) return 1;
+        if (bien || P.vencido) return bien;
         cronica("reserva: la lista falla; de un tirón");
     }
     fz_try(ctx) {
         p = fz_new_pixmap_with_bbox(ctx, fz_device_rgb(ctx), fz_make_irect(0, 0, w, h), NULL, 0);
         fz_clear_pixmap_with_value(ctx, p, 255);
         d = fz_new_draw_device(ctx, fz_identity, p);
-        fz_run_page(ctx, page, d, m, NULL);
+        fz_run_page(ctx, page, d, m, &P.g[MAX_CTX]);
         fz_close_device(ctx, d);
         a_rgb(ctx, p, 0, w, rgb);
     }
     fz_always(ctx) { fz_drop_device(ctx, d); fz_drop_pixmap(ctx, p); }
     fz_catch(ctx) fz_rethrow(ctx);
     return 1;
+}
+int reserva_dibuja(fz_context *ctx, fz_page *page, fz_matrix m, int w, int h, uint8_t *rgb) {
+    pthread_t v; const int hay = plazo_empieza(&v); int bien = 0, mal = 0; fz_var(bien); fz_var(mal);
+    fz_try(ctx) bien = dibuja(ctx, page, m, w, h, rgb);
+    fz_always(ctx) { if (hay) plazo_acaba(v); }
+    fz_catch(ctx) { if (!P.vencido) fz_rethrow(ctx); fz_ignore_error(ctx); mal = 1; }
+    if (P.vencido || mal) fz_throw(ctx, FZ_ERROR_LIMIT, "se acaba el plazo");
+    return bien;
 }

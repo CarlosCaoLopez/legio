@@ -1,0 +1,20 @@
+--- a/source/fitz/printf.c
++++ b/source/fitz/printf.c
+@@ -211,7 +211,7 @@
+ 	if (value < 0)
+ 	{
+ 		s = '-';
+-		a = -value;
++		a = 0u - (unsigned int)value;
+ 	}
+ 	else if (s)
+ 	{
+@@ -233,7 +233,7 @@
+ 	if (value < 0)
+ 	{
+ 		s = '-';
+-		a = -value;
++		a = (uint64_t)0 - (uint64_t)value;
+ 	}
+ 	else if (s)
+ 	{
