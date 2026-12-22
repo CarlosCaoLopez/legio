@@ -138,16 +138,24 @@ void hereda(Memoria *m, Memoria *de) {
     Bloque *b = de->lista; while (b->sig) b = b->sig;
     b->sig = m->lista; m->lista = de->lista; m->total += de->total; de->lista = NULL; de->p = de->fin = NULL; de->total = 0;
 }
-static void uno_fuera(void *v, int i, int hilo) { Bloque *b = ((Bloque **)v)[i]; (void)hilo; munmap(b, b->n); }
+typedef struct { char *p; size_t n; } Resto_;
+static void uno_fuera(void *v, int i, int hilo) { const Resto_ *r = (Resto_ *)v + i; (void)hilo; madvise(r->p, r->n, MADV_DONTNEED); }
 void suelta_todo(Memoria *m) {
     Bloque *fuera = NULL;
     pthread_mutex_lock(&de_libres);
     for (Bloque *b = m->lista, *s; b; b = s) { s = b->sig; if (b->n <= GUARDA - en_libres) { en_libres += b->n; b->sig = libres; libres = b; } else { b->sig = fuera; fuera = b; } }
     pthread_mutex_unlock(&de_libres);
-    size_t k = 0; for (Bloque *b = fuera; b; b = b->sig) k++;
-    if (k > 8) {                                          // muchos bloques: cada hilo devuelve unos cuantos
-        Bloque **v = malloc(k * sizeof *v);
-        if (v) { k = 0; for (Bloque *b = fuera; b; b = b->sig) v[k++] = b; reparte((int)k, uno_fuera, v); free(v); fuera = NULL; }
+    // Vaciar las páginas es lo que cuesta y se puede hacer a la vez; munmap de lo ya vacío, no. En piezas iguales: un bloque puede ser cien veces otro.
+    // La primera página de cada bloque queda para el final, que lleva la lista.
+    size_t k = 0, tot = 0; for (Bloque *b = fuera; b; b = b->sig) { k += b->n / PIEZA + 1; tot += b->n; }
+    if (tot >= 8 * (size_t)PIEZA && k < INT32_MAX) {
+        Resto_ *v = malloc(k * sizeof *v);
+        if (v) {
+            k = 0; for (Bloque *b = fuera; b; b = b->sig) for (size_t a = 16384; a < b->n; a += PIEZA) v[k++] = (Resto_){(char *)b + a, b->n - a < PIEZA ? b->n - a : PIEZA};
+            reparte((int)k, uno_fuera, v); free(v);
+            for (Bloque *b = fuera, *s; b; b = s) { s = b->sig; munmap(b, b->n); }
+            fuera = NULL;
+        }
     }
     for (Bloque *b = fuera, *s; b; b = s) { s = b->sig; devuelve(b, b->n); }
     m->lista = NULL; m->p = m->fin = NULL; m->total = 0;
