@@ -41,3 +41,26 @@ Diferencia media con la respuesta calculada, de 0 a 255; nota = 1 − dif/16. Ab
 | 900002 (reservada) | 0,9550 | ovillo, 6,028 |
 | 900003 (reservada) | 0,9608 | ovillo, 4,906 |
 | 900004 (reservada) | 0,9521 | ovillo, 6,832 |
+| 900005 (reservada) | 0,9556 | ovillo, 6,437 |
+
+Las reservadas se midieron con `fa4e053`. El arreglo posterior del lector de números no cambia ni un byte de los 14 dibujos de la semilla 777001.
+
+## La Media, calculada aquí
+
+| Eje | Valor aquí | De dónde sale |
+|---|---|---|
+| Rendimiento | 1 | 16 de 16 sesiones terminadas |
+| Interactividad | 0,79 | 4 tomas del binario final alternadas con el anterior: 0,77-0,79 |
+| Fidelidad | 0,958 | semilla 777001; 0,952-0,961 en las reservadas |
+| Estabilidad | 1 | 27 de 27, también con ASan |
+| Conformidad | 1 | 56 de 56 |
+| **Media** | **≈ 0,95** | |
+
+**La puerta de la fase 7 pide 98 % y aquí no se cumple.** Faltan 3 puntos. La interactividad podría subir en un M1 Pro (es una hipótesis); la fidelidad no
+depende de la máquina: aun con interactividad 1, la Media se quedaría en 0,992 con esta fidelidad, y con la interactividad de aquí no pasa de 0,96 ni
+con fidelidad perfecta. Es decir, **lo que falta es sobre todo la interactividad**.
+
+- Interactividad: scroll 4 ms, salto 11-17, zoom 28-30, gigante 1295-1355. MuPDF aquí: 0,38.
+- Una toma suelta, la primera tras la batería, dio 0,61 (salto 107 ms). No se repitió en las 8 siguientes. `salto` es una sola toma en frío; lo más
+  probable es la caché de disco, **sin comprobar**.
+- MuPDF tal cual, aquí: 8 sesiones de 16, 55 de 56 y 27 de 27.

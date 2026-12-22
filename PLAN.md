@@ -96,20 +96,22 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 - **Presupuesto**: mis cuentas de ciclos, de optimista a prudente, con el reloj ya arriba. No es una medida.
 - **Objetivo**: lo que tiene que dar la puerta de la ruta.
 
-| Prueba | Mejor hoy | Suelo de hoy | Presupuesto | Objetivo |
-|---|---|---|---|---|
-| gigapixel | 1560 | 1290 | 930-1250 | **1200** |
-| enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** |
-| helipuerto | 352 | 255 | 150-240 | **220** |
-| abismo | 339 | 253 | 135-210 | **190** |
-| cebolla | 195 | 135 | 45-90 | **90** |
-| infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** |
-| malla | 133 | 99 | 95-140 | **115** |
-| ovillo | 79 | 48 | 25-45 con estimador | **50** |
-| firmamento | 68 | 54 | sin calcular | **50** |
-| infinito p. 1 (abrir + página) | 28 | | mandan la rampa y los hilos | igualar |
-| oraculo, fractal, babel, guiones | 6,5 · 9,6 · 3,5 y 13 · 1,7 | | mandan la rampa y los hilos | igualar |
-| pergamino: pasar / primera / 4000 px | 1,3 / 3,8 / 8,6 | | umbral de la nota: 2 / 10 / 15 | **≤ 2 / 10 / 15** |
+| Prueba | Mejor hoy | Suelo de hoy | Presupuesto | Objetivo | Aquí, Ryzen (mín. / mediana) |
+|---|---|---|---|---|---|
+| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2834 / 2882 |
+| enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 743 / 775, sin GPU |
+| helipuerto | 352 | 255 | 150-240 | **220** | 1611 / 1630 |
+| abismo | 339 | 253 | 135-210 | **190** | 1295 / 1315 |
+| cebolla | 195 | 135 | 45-90 | **90** | 280 / 296 |
+| infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 1022 / 1040; p. 999999: 975 / 984 |
+| malla | 133 | 99 | 95-140 | **115** | 887 / 900 |
+| ovillo | 79 | 48 | 25-45 con estimador | **50** | 772 / 793, exacto |
+| firmamento | 68 | 54 | sin calcular | **50** | 457 / 460 |
+| infinito p. 1 (abrir + página) | 28 | | mandan la rampa y los hilos | igualar | 871 / 886 |
+| oraculo, fractal, babel, guiones | 6,5 · 9,6 · 3,5 y 13 · 1,7 | | mandan la rampa y los hilos | igualar | 170 / 171 · 372 / 383 · 54 / 57 y 129 / 137 · 18 / 19 |
+| pergamino: pasar / primera / 4000 px | 1,3 / 3,8 / 8,6 | | umbral de la nota: 2 / 10 / 15 | **≤ 2 / 10 / 15** | 4 / 11-17 / 28-30 |
+
+> **Estado:** la última columna es de un Ryzen 7 4800HS. **Ningún objetivo está validado**: son para un M1 Pro y no se ha medido en ninguno (`medidas/resultado.md`).
 
 De dónde sale el presupuesto de los tres grandes de texto e imagen (ms):
 
@@ -258,11 +260,15 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 
 **Puerta:** el banco entero en verde y la Media calculada, ≥ 98 %.
 
+> **Estado (22-12-2026): la puerta NO se pasa.** La Media calculada aquí es ≈ 95 %, no 98 %: interactividad 0,79 y fidelidad 0,958; lo demás, 1. Las 5 reservadas y la estabilidad están hechas; la metamórfica tiene 1 fallo de 5, explicado y sin cambiar el límite; y el millón de mutaciones no: se han hecho decenas de miles (`medidas/reservadas.md`).
+
 ### Fase 8. La propuesta
 
 - [ ] Etiqueta fijada en tu repositorio, adaptador, ficha JSON, receta y párrafo.
-- [ ] El párrafo cuenta lo que un revisor preguntaría: qué va antes del reloj, qué rutas hay y cuándo se apagan, qué es aproximado, si se usa Metal, de dónde sale cada idea ajena.
+- [x] El párrafo cuenta lo que un revisor preguntaría: qué va antes del reloj, qué rutas hay y cuándo se apagan, qué es aproximado, si se usa Metal, de dónde sale cada idea ajena.
 - [ ] Firma con tu identidad. Abrir el PR lo decides tú.
+
+> **Estado:** borrador en `propuesta/README.md` y ficha en `adaptador/lema.json`. No hay etiqueta, repositorio público ni PR: lo decides tú.
 
 ## 8. Las rutas, una a una
 

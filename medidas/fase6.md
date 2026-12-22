@@ -16,3 +16,5 @@ que no depende de la máquina, con `banco/tiempos.py` (9 tomas alternadas; todas
 | Trozos de 8 MB | gigapixel 1,11 · helipuerto 0,94 · abismo 0,97 · malla 0,95 | No |
 | Altura de banda según el ancho | `bandas.md`: zoom del pergamino, 85 → 23 ms | Sí |
 | Páginas de 2 MB | `memoria.md`: abismo, 3230 → 2165 ms | Sí, desde 16 MB |
+| Contenidos de más de 8 MB interpretados por trozos | abismo, 2265 → 1315 ms (21 tomas); guiones, babel, pergamino, helipuerto y oraculo, empate | Sí: ruta `trozos` |
+| Lector con bloques grandes por hilo | 165 → 225 ms | No |
