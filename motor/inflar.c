@@ -8,7 +8,7 @@
 #include <sched.h>
 #include <sys/mman.h>
 
-size_t INFLAR_TROZO = 1u << 20;
+size_t INFLAR_TROZO = 1u << 19;
 enum { VEN = 32768, LB = 12, DB = 10, MARCA = 0x8000 };
 enum { COPIA = 1 << 9, ESPECIAL = 1 << 10 };              // entrada: bits 0-4 largo, 5-8 extra, 9-10 avisos, 16-31 base
 typedef struct { uint16_t cuenta[16], sim[288]; } Canon;  // códigos largos: descifrado canónico bit a bit
