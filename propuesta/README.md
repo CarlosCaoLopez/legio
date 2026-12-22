@@ -28,7 +28,7 @@ En un Ryzen 7 4800HS con Linux, con la arena en `eb1f389` y la semilla 946261166
 - **Interactividad,** 0,946.
 - 33.651 mutaciones propias con ASan y UBSan, sin caídas ni cuelgues, con el binario anterior a los dos últimos retoques.
 
-**No tengo un Mac: no se ha medido en ninguno.** La integración continua del repositorio lo compila y lo prueba en `macos-14`; mira ahí cómo va.
+**No tengo un Mac: no se ha medido en ninguno.** La integración continua del repositorio lo compila y lo prueba en `macos-15`; mira ahí cómo va.
 
 El motor se ha escrito con ayuda de Claude (Claude Code).
 
