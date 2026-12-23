@@ -84,10 +84,11 @@ void capa_imagen(Motor *M, const Pintura *p, Capa *c) {
     const int nh = hilos_cuantos(); const size_t na = (size_t)O.cw * (size_t)O.ch * (size_t)O.nc * 4 + 64; O.ac = pide(&M->M, (size_t)nh * 8); O.tmp = pide(&M->M, (size_t)nh * 8);
     for (int i = 0; i < nh; i++) { O.ac[i] = pide0(&M->M, na); O.tmp[i] = pide0(&M->M, (size_t)(O.cw + 4) * (size_t)O.nc * 4); }
     const uint64_t pide_n = (O.fila + (uint64_t)png) * (uint64_t)h; int64_t n;
-    if (pre == 1) n = inflar_a(z, nz, trozo, &O, pide_n + 4096, INFLAR_TROZO);
+    const size_t largo = nz / INFLAR_TROZO / 64 >= (size_t)nh ? 2 * INFLAR_TROZO : INFLAR_TROZO;   // con muchos trozos por hilo sobra reparto, y cada uno cuesta un arranque
+    if (pre == 1) n = inflar_a(z, nz, trozo, &O, pide_n + 4096, largo);
     else {
         Filas *F = filas_crea(nh, O.nc, O.fila, (uint64_t)h, (int)png, trozo, &O); if (!F) FALLA("no hay memoria");
-        n = inflar_a_tramos(z, nz, filas_llega, filas_acaba, F, pide_n + 4096, INFLAR_TROZO);
+        n = inflar_a_tramos(z, nz, filas_llega, filas_acaba, F, pide_n + 4096, largo);
         if (!filas_suelta(F)) FALLA("imagen con un filtro de fila que no existe");
     }
     if (n < 0 || (uint64_t)n < pide_n) FALLA("imagen que no se infla entera");
