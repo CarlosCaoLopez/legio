@@ -8,7 +8,17 @@
 #include <pthread.h>
 
 #define FALLA(t) falla(&M->M, t)
-typedef struct { int d; float a, b; } Peso;               // columna de destino, peso en ella y en la siguiente
+typedef struct { int d; float a, b; int hasta; } Peso;    // columna de destino, peso en ella y en la siguiente; hasta: primer píxel que ya no cae entero en la misma
+// Suma n bytes por color, de 24 en 24 (múltiplo de 1 y de 3) con casillas de 16 bits: 256 vueltas de 255 como mucho caben.
+EN_LINEA void suma_rgb(const uint8_t *b, size_t n, int nc, uint32_t ac[3]) {
+    while (n >= 24) {
+        uint16_t t[24] = {0}; const size_t v = n / 24 < 256 ? n / 24 : 256;
+        for (size_t q = 0; q < v; q++, b += 24) for (int j = 0; j < 24; j++) t[j] = (uint16_t)(t[j] + b[j]);
+        for (int j = 0; j < 24; j++) ac[j % nc] += t[j];
+        n -= v * 24;
+    }
+    for (size_t j = 0; j < n; j++) ac[j % (size_t)nc] += b[j];
+}
 typedef struct { int nc, w, h; uint64_t fila; Peso *px, *py; int cw, ch; float **ac; pthread_mutex_t *ce; double *suma; float **tmp; } Obra;
 // Una fila de origen (o un trozo): se reduce en horizontal a tmp y se suma, con su peso, a las filas de destino.
 static void trozo(void *v, uint64_t pos, const uint8_t *b, size_t n, int hilo) {
@@ -24,9 +34,12 @@ static void trozo(void *v, uint64_t pos, const uint8_t *b, size_t n, int hilo) {
                 for (; i < k && s; i++) { const Peso p = o->px[x]; const float q = b[i]; if (p.d >= -1 && p.d < o->cw) { t[(p.d + 1) * nc + s] += q * p.a; t[(p.d + 2) * nc + s] += q * p.b; } if (++s == nc) { s = 0; x++; } }
                 // suma entera por columna de destino mientras el píxel caiga entero en ella
                 while (i + (size_t)nc <= k) {
-                    const Peso p = o->px[x]; uint32_t ac[3] = {0}; int m = 0;
-                    while (i + (size_t)nc <= k && m < 60000 && o->px[x].d == p.d && o->px[x].b == 0) { for (int z = 0; z < nc; z++) ac[z] += b[i + (size_t)z]; i += (size_t)nc; x++; m++; }
-                    if (m) { if (p.d >= 0 && p.d < o->cw) for (int z = 0; z < nc; z++) t[(p.d + 1) * nc + z] += (float)ac[z] * p.a; continue; }
+                    const Peso p = o->px[x];
+                    if (p.b == 0) {
+                        const int quedan = (int)((k - i) / (size_t)nc), m = imin(imin(p.hasta - x, quedan), 60000);
+                        if (p.d >= 0 && p.d < o->cw) { uint32_t ac[3] = {0}; if (nc == 3) suma_rgb(b + i, (size_t)m * 3, 3, ac); else suma_rgb(b + i, (size_t)m, 1, ac); for (int z = 0; z < nc; z++) t[(p.d + 1) * nc + z] += (float)ac[z] * p.a; }
+                        i += (size_t)m * (size_t)nc; x += m; continue;
+                    }
                     if (p.d >= -1 && p.d < o->cw) for (int z = 0; z < nc; z++) { const float q = b[i + (size_t)z]; t[(p.d + 1) * nc + z] += q * p.a; t[(p.d + 2) * nc + z] += q * p.b; }
                     i += (size_t)nc; x++;
                 }
@@ -43,9 +56,10 @@ static Peso *pesos(Motor *M, int n, double e, double p, int m0) {   // el píxel
     Peso *r = pide(&M->M, (size_t)n * sizeof *r + 64);
     for (int i = 0; i < n; i++) {
         double a = e + i * p, b = e + (i + 1) * p; if (a > b) { const double t = a; a = b; b = t; }
-        a -= m0; b -= m0; const double f = floor(a); if (!(f > -1e6 && f < 1e6)) { r[i] = (Peso){-9, 0, 0}; continue; }
+        a -= m0; b -= m0; const double f = floor(a); if (!(f > -1e6 && f < 1e6)) { r[i] = (Peso){-9, 0, 0, 0}; continue; }
         r[i].d = (int)f; if (b <= f + 1 + 1e-9) { r[i].a = (float)(b - a); r[i].b = 0; } else { r[i].a = (float)(f + 1 - a); r[i].b = (float)(b - f - 1); }
     }
+    for (int i = n - 1; i >= 0; i--) r[i].hasta = i + 1 < n && r[i].b == 0 && r[i + 1].b == 0 && r[i + 1].d == r[i].d ? r[i + 1].hasta : i + 1;
     return r;
 }
 static int64_t parametro(Motor *M, pdf_obj *d, const char *k, int64_t falta) {   // -1 si no es un entero
