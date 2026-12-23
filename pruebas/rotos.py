@@ -155,7 +155,7 @@ pasos('centro-fuera', tanda(lambda i, r: [(200 - r, 200 - r), (200 + r, 200 - r)
 pasos('pocas-estrellas', tanda(est, 40), 0)
 # Un lado horizontal que cruza la página con los dos extremos fuera: en la lista de lados no está, y la caja de lo visible tiene que contar con él.
 pasos('horizontal-que-cruza', [('W', [(-3e4, 10), (3e4, 10), (3e4, 390), (0, 380), (-3e4, 390)]), ('f', (0, 0, 1), (100, 100, 200, 200), 1)], 0)
-pasos('horizontal-a-media', [('W', [(-900, 200), (1300, 200), (2000, -900), (-2000, -900)]), ('f', (0, .5, 1), TODO, 1), ('f', (1, 0, 0), (50, 100, 300, 300), 1)], 0)
+pasos('horizontal-a-media', [('W', [(-900, 200), (1300, 200), (1300, 900), (2000, 900), (2000, -900), (-2000, -900)]), ('f', (0, .5, 1), TODO, 1)], 0)
 
 
 # ---- imagen
