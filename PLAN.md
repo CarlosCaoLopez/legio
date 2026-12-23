@@ -312,11 +312,11 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 
 Hay un prototipo que funciona: `pruebas/recortes.c`, a 0,063 niveles de la respuesta de la arena.
 
-- **Condición:** recortes convexos seguidos, sin `q` ni `Q`, y rellenos opacos que cubren la página.
+- **Condición:** recortes seguidos que cuelgan uno de otro, círculos o contornos de 64 lados o menos (cóncavos también), y rellenos opacos que cubren la página.
 - **Algoritmo:** jerarquía de grupos de 16 y de 256 recortes con un círculo que cabe en todos. De 100.000, solo se evalúan los ~37 que cruzan cada píxel, como semiplanos sobre 64 muestras.
-- **Falta:** sacar del path el círculo inscrito y el circunscrito, y comprobar que es convexo.
+- **Hecho:** el círculo inscrito y el circunscrito salen del path, y no hace falta que sea convexo (`Vueltas.lean`). La mitad de los recortes de la arena nueva son estrellas.
 - **Para ir más allá:** cuando todos los recortes que cruzan un píxel tienen la misma normal (la mayoría), el área cortada tiene fórmula y sobran las muestras.
-- **La rompen:** un recorte cóncavo, un relleno que no cubre, un `q` en medio, recorte par-impar con dos vueltas.
+- **La rompen:** un recorte de más de 64 lados, un relleno que no cubre o es translúcido, un `Q` que devuelve un recorte anterior.
 
 ### 8.6 `cadena` (infinito)
 

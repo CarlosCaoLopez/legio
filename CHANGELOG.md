@@ -7,6 +7,11 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 ### Added
 
 - Ruta `tinta`: los trazos finos de decenas de miles de subcaminos se suman en una rejilla de enteros por hilo, con cualquier matriz. Los rectángulos girados no tenían atajo, y guardar sus lados gastaba el doble de memoria.
+- La ruta `recortes` admite cualquier contorno de 64 lados o menos, no solo círculos. Uno cóncavo en medio cortaba la cadena y el resto se pintaba recorte a recorte.
+
+### Fixed
+
+- Un recorte o relleno con un lado horizontal que cruza la página con los dos extremos fuera podía desaparecer o llenarlo todo: la caja de lo visible no contaba con ese lado.
 
 ## [0.1.1] - 2026-12-23
 

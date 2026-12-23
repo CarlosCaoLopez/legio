@@ -94,12 +94,12 @@ caso('recortes', 'control', cebolla(), 1, verdad=lambda: cuenta_cebolla(150))
 for q in ('concavo', 'no-cubre', 'q', 'par-impar', 'translucido'): caso('recortes', q, cebolla(raro=70, que=q), None, verdad=lambda q=q: cuenta_cebolla(150, 70, q))
 caso('recortes', 'pocos', cebolla(40), 0, verdad=lambda: cuenta_cebolla(40))
 # Con cualquier contorno. El PDF y la cuenta salen de la misma lista de pasos: ('W' o 'W*', puntos o círculo), ('f', color, caja, alfa), 'q', 'Q' o un texto que no cambia el dibujo.
-def giros(p, g):                         # vueltas del contorno alrededor de cada punto de la rejilla g x g: en cada fila, un lado cuenta a su izquierda
-    D = np.zeros((len(g), len(g) + 1), np.int32)
+def giros(p, gx, gy):                    # vueltas del contorno alrededor de cada punto de la rejilla (gy de mayor a menor): en cada fila, un lado cuenta a su izquierda
+    D = np.zeros((len(gy), len(gx) + 1), np.int16)
     for (ax, ay), (bx, by) in zip(p, p[1:] + p[:1]):
-        f = np.flatnonzero((g >= min(ay, by)) & (g < max(ay, by)))
-        if len(f): s = 1 if by > ay else -1; D[f, 0] += s; D[f, np.searchsorted(g, ax + (g[f] - ay) * (bx - ax) / (by - ay))] -= s
-    return D.cumsum(1)[::-1, :-1]
+        f = np.flatnonzero((gy >= min(ay, by)) & (gy < max(ay, by)))
+        if len(f): s = 1 if by > ay else -1; D[f, 0] += s; D[f, np.searchsorted(gx, ax + (gy[f] - ay) * (bx - ax) / (by - ay))] -= s
+    return D.cumsum(1, np.int16)[:, :-1]
 def pasos_pdf(L):
     s = '/O gs\n'
     for e in L:
@@ -107,16 +107,19 @@ def pasos_pdf(L):
         if e[0] == 'f': s += ('/T gs ' if e[3] < 1 else '') + '%.3f %.3f %.3f rg %g %g %g %g re f' % (*e[1], *e[2]) + (' /O gs' if e[3] < 1 else '') + '\n'; continue
         c = e[1]; s += (circulo(*c) if isinstance(c, tuple) else ' '.join(f'{x:.4f} {y:.4f} {"l" if i else "m"}' for i, (x, y) in enumerate(c)) + ' h ') + e[0] + ' n\n'
     return pdf(s, '/ExtGState<</T<</ca 0.4>>/O<</ca 1>>>>')
-def pasos_cuenta(L, m=6):
-    g = (np.arange(LADO * m) + .5) / m; x, y = np.meshgrid(g, g[::-1]); vivo = np.ones(x.shape, bool); c = np.ones(x.shape + (3,), np.float32); pila = []
+def pasos_cuenta(L, m=8):                # solo se mira la caja de lo que sigue vivo: con cien recortes, casi todo está ya fuera
+    g = (np.arange(LADO * m) + .5) / m; x, y = np.meshgrid(g, g[::-1]); c = np.ones(x.shape + (3,), np.float32); pila = []; vivo = np.ones(x.shape, bool); s = np.s_[:, :]
     for e in L:
-        if e == 'q': pila.append(vivo)
-        elif e == 'Q': vivo = pila.pop()
+        if e == 'q': pila.append((vivo.copy(), s))
+        elif e == 'Q': vivo, s = pila.pop()
         elif isinstance(e, str): pass
         elif e[0] == 'f':
-            a, b, w, h = e[2]; d = vivo & (x > a) & (x < a + w) & (y > b) & (y < b + h); c[d] = np.array(e[1], np.float32) * e[3] + c[d] * (1 - e[3])
+            a, b, w, h = e[2]; v = vivo[s]; d = v if e[2] == TODO else v & (x[s] > a) & (x[s] < a + w) & (y[s] > b) & (y[s] < b + h); C = c[s]; C[d] = np.array(e[1], np.float32) * e[3] + (C[d] * (1 - e[3]) if e[3] < 1 else 0)
         else:
-            p = e[1]; d = (x - p[0]) ** 2 + (y - p[1]) ** 2 < p[2] ** 2 if isinstance(p, tuple) else giros(p, g); vivo = vivo & (d if isinstance(p, tuple) else d % 2 == 1 if e[0] == 'W*' else d != 0)
+            p = e[1]
+            if isinstance(p, tuple): vivo[s] &= (x[s] - p[0]) ** 2 + (y[s] - p[1]) ** 2 < p[2] ** 2
+            else: d = giros(p, g[s[1]], g[::-1][s[0]]); vivo[s] &= d % 2 == 1 if e[0] == 'W*' else d != 0
+            f, q = np.flatnonzero(vivo[s].any(1)), np.flatnonzero(vivo[s].any(0)); f, q = (f + (s[0].start or 0), q + (s[1].start or 0)) if len(f) else ([0], [0]); s = np.s_[f[0]:f[-1] + 1, q[0]:q[-1] + 1]
     return c.reshape(LADO, m, LADO, m, 3).mean((1, 3)) * 255
 TODO = (0, 0, 400, 400)
 def polar(n, r, x, y, g=0., salto=1): return [(x + (r[i % len(r)]) * math.cos(g + i * salto * 2 * math.pi / n), y + r[i % len(r)] * math.sin(g + i * salto * 2 * math.pi / n)) for i in range(n)]
@@ -148,8 +151,11 @@ pasos('una-translucida', tanda(est, pinta=lambda i, f: [(*f[:3], .4)] if i == 70
 pasos('muchos-lados', tanda(lambda i, r: polar(90, (r * 1.1, r), *pto(i)) if i == 70 else est(i, r)), 1)
 pasos('lejisimos', tanda(lambda i, r: [(-3e6, 10), (3e6, 10), (3e6, 390), (0, 380), (-3e6, 390)] if i == 70 else est(i, r)), 1)
 pasos('hasta-un-punto', tanda(varias, 160, r0=160, paso=1), 1)
-pasos('centro-fuera', tanda(lambda i, r: [(200 - r, 200 - r), (200 + r, 200 - r), (200 + r, 200 + r), (200 + r * .9, 200 + r), (200 + r * .9, 200 - r * .8), (200 - r, 200 - r * .8)]), 1)
+pasos('centro-fuera', tanda(lambda i, r: [(200 - r, 200 - r), (200 + r, 200 - r), (200 + r, 200 + r), (200 + r * .9, 199 + r), (200 + r * .9, 200 - r * .8), (200 - r * .97, 201 - r * .8)]), 1)
 pasos('pocas-estrellas', tanda(est, 40), 0)
+# Un lado horizontal que cruza la página con los dos extremos fuera: en la lista de lados no está, y la caja de lo visible tiene que contar con él.
+pasos('horizontal-que-cruza', [('W', [(-3e4, 10), (3e4, 10), (3e4, 390), (0, 380), (-3e4, 390)]), ('f', (0, 0, 1), (100, 100, 200, 200), 1)], 0)
+pasos('horizontal-a-media', [('W', [(-900, 200), (1300, 200), (2000, -900), (-2000, -900)]), ('f', (0, .5, 1), TODO, 1), ('f', (1, 0, 0), (50, 100, 300, 300), 1)], 0)
 
 
 # ---- imagen
