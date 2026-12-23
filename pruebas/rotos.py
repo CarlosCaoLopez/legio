@@ -93,6 +93,63 @@ def cuenta_cebolla(n, raro=None, que='', m=6):   # muestra a muestra y paso a pa
 caso('recortes', 'control', cebolla(), 1, verdad=lambda: cuenta_cebolla(150))
 for q in ('concavo', 'no-cubre', 'q', 'par-impar', 'translucido'): caso('recortes', q, cebolla(raro=70, que=q), None, verdad=lambda q=q: cuenta_cebolla(150, 70, q))
 caso('recortes', 'pocos', cebolla(40), 0, verdad=lambda: cuenta_cebolla(40))
+# Con cualquier contorno. El PDF y la cuenta salen de la misma lista de pasos: ('W' o 'W*', puntos o círculo), ('f', color, caja, alfa), 'q', 'Q' o un texto que no cambia el dibujo.
+def giros(p, g):                         # vueltas del contorno alrededor de cada punto de la rejilla g x g: en cada fila, un lado cuenta a su izquierda
+    D = np.zeros((len(g), len(g) + 1), np.int32)
+    for (ax, ay), (bx, by) in zip(p, p[1:] + p[:1]):
+        f = np.flatnonzero((g >= min(ay, by)) & (g < max(ay, by)))
+        if len(f): s = 1 if by > ay else -1; D[f, 0] += s; D[f, np.searchsorted(g, ax + (g[f] - ay) * (bx - ax) / (by - ay))] -= s
+    return D.cumsum(1)[::-1, :-1]
+def pasos_pdf(L):
+    s = '/O gs\n'
+    for e in L:
+        if isinstance(e, str): s += e + '\n'; continue
+        if e[0] == 'f': s += ('/T gs ' if e[3] < 1 else '') + '%.3f %.3f %.3f rg %g %g %g %g re f' % (*e[1], *e[2]) + (' /O gs' if e[3] < 1 else '') + '\n'; continue
+        c = e[1]; s += (circulo(*c) if isinstance(c, tuple) else ' '.join(f'{x:.4f} {y:.4f} {"l" if i else "m"}' for i, (x, y) in enumerate(c)) + ' h ') + e[0] + ' n\n'
+    return pdf(s, '/ExtGState<</T<</ca 0.4>>/O<</ca 1>>>>')
+def pasos_cuenta(L, m=6):
+    g = (np.arange(LADO * m) + .5) / m; x, y = np.meshgrid(g, g[::-1]); vivo = np.ones(x.shape, bool); c = np.ones(x.shape + (3,), np.float32); pila = []
+    for e in L:
+        if e == 'q': pila.append(vivo)
+        elif e == 'Q': vivo = pila.pop()
+        elif isinstance(e, str): pass
+        elif e[0] == 'f':
+            a, b, w, h = e[2]; d = vivo & (x > a) & (x < a + w) & (y > b) & (y < b + h); c[d] = np.array(e[1], np.float32) * e[3] + c[d] * (1 - e[3])
+        else:
+            p = e[1]; d = (x - p[0]) ** 2 + (y - p[1]) ** 2 < p[2] ** 2 if isinstance(p, tuple) else giros(p, g); vivo = vivo & (d if isinstance(p, tuple) else d % 2 == 1 if e[0] == 'W*' else d != 0)
+    return c.reshape(LADO, m, LADO, m, 3).mean((1, 3)) * 255
+TODO = (0, 0, 400, 400)
+def polar(n, r, x, y, g=0., salto=1): return [(x + (r[i % len(r)]) * math.cos(g + i * salto * 2 * math.pi / n), y + r[i % len(r)] * math.sin(g + i * salto * 2 * math.pi / n)) for i in range(n)]
+def pto(i): return 200 + 5 * math.sin(i), 200 + 5 * math.cos(i)
+def est(i, r): return polar(16, (r * 1.25, r), *pto(i), i * .02)
+def cruz(i, r): x, y = pto(i); a = r * .45; return [(x + u * a if abs(u) == 1 else x + math.copysign(r, u), y + v * a if abs(v) == 1 else y + math.copysign(r, v)) for u, v in ((2, -1), (2, 1), (1, 1), (1, 2), (-1, 2), (-1, 1), (-2, 1), (-2, -1), (-1, -1), (-1, -2), (1, -2), (1, -1))]
+def cinco(i, r, sal=2): return polar(5, (r,), *pto(i), .3 + i * .01, sal)        # estrella de un trazo: en el centro, dos vueltas
+def tanda(forma, n=130, r0=190, paso=1.2, regla=lambda i: 'W', antes=lambda i: [], tras=lambda i: [], pinta=lambda i, f: [f]):
+    L = []
+    for i in range(n): L += [*antes(i), (regla(i), forma(i, r0 - i * paso)), *tras(i), *pinta(i, ('f', ((i * 37 % 100) / 100, (i * 61 % 100) / 100, (i * 17 % 100) / 100), TODO, 1))]
+    return L
+def suelto(k, v): return lambda i: v if i == k else []
+def varias(i, r): return [lambda: est(i, r), lambda: (*pto(i), r), lambda: cruz(i, r * 1.3), lambda: polar(5, (r * 1.2,), *pto(i), i * .1), lambda: polar(4, (r * 1.4,), 200, 200, math.pi / 4)][i // 3 % 5]()
+def pasos(nombre, L, salta): caso('recortes', nombre, pasos_pdf(L), salta, verdad=lambda: pasos_cuenta(L))
+pasos('estrellas', tanda(est), 1)
+pasos('estrellas-par-impar', tanda(est, regla=lambda i: 'W*' if i % 3 else 'W'), 1)
+pasos('formas-mezcladas', tanda(varias), 1)
+pasos('lados-horizontales', tanda(cruz, r0=250), 1)
+pasos('q-Q-vacio', tanda(varias, antes=lambda i: ['q Q'] * (i % 4 == 0), tras=lambda i: ['q Q /A BMC EMC'] * (i % 5 == 0)), 1)
+pasos('q-con-estado-dentro', tanda(est, antes=lambda i: ['q 0.5 0 0 0.5 9 9 cm 7 w 0 1 0 rg Q'] * (i % 4 == 0)), 1)
+pasos('Q-devuelve-el-recorte', tanda(est, antes=lambda i: ['q'] if i == 20 else ['Q'] if i == 50 else []), None)
+pasos('Q-justo-tras-64', tanda(est, 150, antes=lambda i: ['q'] if i == 2 else ['Q'] if i == 70 else []), None)
+pasos('convexo-par-impar', tanda(lambda i, r: polar(7, (r,), *pto(i), i * .05), regla=lambda i: 'W*'), 1)
+pasos('dos-vueltas', tanda(cinco), 1)
+pasos('dos-vueltas-par-impar', tanda(cinco, 100, paso=.4, regla=lambda i: 'W*'), 1)
+pasos('una-doble-par-impar', tanda(lambda i, r: est(i, r) * 2 if i == 80 else est(i, r), regla=lambda i: 'W*' if i == 80 else 'W'), 1)
+pasos('una-no-cubre', tanda(est, pinta=lambda i, f: [(*f[:2], (0, 0, 200, 400), 1)] if i == 70 else [f]), 1)
+pasos('una-translucida', tanda(est, pinta=lambda i, f: [(*f[:3], .4)] if i == 70 else [f]), 1)
+pasos('muchos-lados', tanda(lambda i, r: polar(90, (r * 1.1, r), *pto(i)) if i == 70 else est(i, r)), 1)
+pasos('lejisimos', tanda(lambda i, r: [(-3e6, 10), (3e6, 10), (3e6, 390), (0, 380), (-3e6, 390)] if i == 70 else est(i, r)), 1)
+pasos('hasta-un-punto', tanda(varias, 160, r0=160, paso=1), 1)
+pasos('centro-fuera', tanda(lambda i, r: [(200 - r, 200 - r), (200 + r, 200 - r), (200 + r, 200 + r), (200 + r * .9, 200 + r), (200 + r * .9, 200 - r * .8), (200 - r, 200 - r * .8)]), 1)
+pasos('pocas-estrellas', tanda(est, 40), 0)
 
 
 # ---- imagen
