@@ -50,6 +50,25 @@ EN_LINEA void pon(Plano *P, const Pt *q, int n) {
     for (int i = 0; i < n; i++) { const Pt a = q[i], b = q[i + 1 < n ? i + 1 : 0]; lado(P, a.x, a.y, b.x, b.y, sg); }
 }
 void tinta_pieza(Plano *P, const Pt *q, int n) { pon(P, q, n); }
+// Un rectángulo recto, por filas y sin pasar por sus lados. sg = -1 lo quita.
+static void caja(Plano *P, double x0, double y0, double x1, double y1, double sg) {
+    x0 = dmax(x0, 0); y0 = dmax(y0, 0); x1 = dmin(x1, P->w); y1 = dmin(y1, P->h); if (!(x1 > x0) || !(y1 > y0)) return;
+    const int i = (int)x0, j = imin((int)x1, P->w - 1); const double fa = x0 - i, fb = x1 - j;
+    for (int y = (int)y0; y < y1; y++) {
+        const double v = sg * (dmin(y1, y + 1) - dmax(y0, y)); uint64_t *d = fila(P, y);
+        if (i == j) { const uint64_t a = fijo(v * (x1 - x0)); d[i] += a; d[i + 1] -= a; continue; }
+        const uint64_t t = fijo(v), a = fijo(v * (1 - fa)), b = fijo(v * (1 - fb)); d[i] += a; d[i + 1] += t - a; d[j] -= b; d[j + 1] -= t - b;
+    }
+}
+void tinta_marco(Plano *P, const double R[4], double hx, double hy) {
+    const double X0 = R[0] - hx, X1 = R[2] + hx, Y0 = R[1] - hy, Y1 = R[3] + hy, x0 = R[0] + hx, x1 = R[2] - hx, y0 = R[1] + hy, y1 = R[3] - hy;
+    if (RARO(!(X0 > -LEJOS && Y0 > -LEJOS && X1 < LEJOS && Y1 < LEJOS) || (P->n += 2) > MAX_PIEZAS)) { P->mal = 1; return; }
+    const int hueco = x0 < x1 && y0 < y1;
+    if (X0 >= 0 && Y0 >= 0 && X1 < P->w && Y1 < P->h) {
+        const int x = (int)X0, y = (int)Y0; if (X1 <= x + 1 && Y1 <= y + 1) { const uint64_t a = fijo((X1 - X0) * (Y1 - Y0) - (hueco ? (x1 - x0) * (y1 - y0) : 0)); uint64_t *d = fila(P, y); d[x] += a; d[x + 1] -= a; return; }
+    }
+    caja(P, X0, Y0, X1, Y1, 1); if (hueco) caja(P, x0, y0, x1, y1, -1);
+}
 int tinta_cerrado(Plano *P, const Pt *q, size_t n, Mat m, Mat inv, double hw) {
     int hay = 0;
     for (size_t i = 0; i < n; i++) {

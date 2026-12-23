@@ -88,6 +88,7 @@ typedef struct Plano { uint64_t *d; uint8_t *viva; int w, h, mal; size_t n; } Pl
 int tinta_cabe(const Lista *L, size_t subs);
 void tinta_empieza(Memoria *m, Plano *P, int w, int h);
 void tinta_pieza(Plano *P, const Pt *q, int n);            // un polígono convexo
+void tinta_marco(Plano *P, const double R[4], double hx, double hy);   // el trazo de un rectángulo recto
 int tinta_cerrado(Plano *P, const Pt *q, size_t n, Mat m, Mat inv, double hw);   // el trazo de cada lado; 0 si ninguno mide nada
 int tinta_acaba(Memoria *m, const Plano *p, int n, int w, int h, Geo *g);   // -> G_COB. 0: nada que dibujar; -1: no se puede fiar
 void capa_imagen(Motor *M, const Pintura *p, Capa *c);

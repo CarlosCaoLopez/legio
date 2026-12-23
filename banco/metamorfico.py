@@ -24,7 +24,7 @@ p.add_argument('--lado', default='500')
 p.add_argument('--tope', type=float, default=1.6, help='diferencia media máxima, en niveles de 0 a 255')
 p.add_argument('casos', nargs='*')
 a = p.parse_args()
-SIN = 'puntos,rondas,recortes,cadena,agujas,bucle,texturas,trozos,corrido'
+SIN = 'puntos,rondas,recortes,cadena,agujas,bucle,texturas,trozos,corrido,tinta'
 
 
 def dibuja(exe, pdf, sal, pags, sin=''):

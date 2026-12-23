@@ -399,7 +399,6 @@ static void pieza(Int *I, const Pt *q, int n) {
     for (int i = 0; i < n; i++) { if (s >= 0) lado(I, q[i], q[(i + 1) % n]); else lado(I, q[(i + 1) % n], q[i]); }
 }
 static void pon_caja(Int *I, double x0, double y0, double x1, double y1) {
-    if (I->tin) { tinta_pieza(I->tin, (Pt[]){{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, 4); return; }
     Pt t[4]; if (I->L->celda && prolonga(I->L->celda, (Pt[]){{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, t, 4)) { x0 = dmin(t[0].x, t[2].x); x1 = dmax(t[0].x, t[2].x); y0 = dmin(t[0].y, t[2].y); y1 = dmax(t[0].y, t[2].y); }
     EMPUJA(&I->M->M, I->caj) = (Caja){(float)x0, (float)y0, (float)x1, (float)y1, 1};
 }
@@ -458,7 +457,7 @@ static void marco_recto(Int *I, const double R[4], double hx, double hy) {
 // Un subcamino fino y cerrado a la rejilla. Lo llaman el camino en serie y el atajo de las tajadas: tienen que salir los mismos enteros.
 static void cerrado_fino(Int *I, const Pt *q, size_t n, Mat m, Mat inv, double hw, double sx, double sy) {
     double R[4]; const int recta = (m.b == 0 && m.c == 0) || (m.a == 0 && m.d == 0);
-    if (recta && es_caja(q, n, R)) marco_recto(I, R, hw * (m.b == 0 ? sx : sy), hw * (m.b == 0 ? sy : sx));
+    if (recta && es_caja(q, n, R)) tinta_marco(I->tin, R, hw * (m.b == 0 ? sx : sy), hw * (m.b == 0 ? sy : sx));
     else if (!tinta_cerrado(I->tin, q, n, m, inv, hw) && I->g.cap == 1) disco(I, q[0], m, hw);
 }
 static int trazo_piezas(Int *I, float *pfactor, int *pfino) {   // del path a I->caj e I->seg, detrás de lo que tengan. 0 si no hay nada que trazar

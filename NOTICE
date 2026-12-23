@@ -18,4 +18,7 @@ generadores; no hay código suyo aquí.
 El plan (PLAN.md, DATOS.md) cita las mediciones y las ideas de otros motores, entre ellos GoodhartPDF, KriptaPDF, kret y Teseo. No se ha
 copiado código de ninguno.
 
+La ruta `tinta` parte de una idea vista en KriptaPDF y en ZigZagPdf (AGPL): sumar los trazos finos en una rejilla de cobertura en vez de guardar
+sus lados. La forma de hacerlo con enteros, una rejilla por hilo y su teorema son propios.
+
 Los PDFs de prueba de pdf.js (Mozilla, Apache-2.0) se usan para comparar y no se redistribuyen.

@@ -101,7 +101,7 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 | gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2275 / 2286 |
 | enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 739 / 774, sin GPU |
 | helipuerto | 352 | 255 | 150-240 | **220** | 416 / 423 |
-| abismo | 339 | 253 | 135-210 | **190** | 637 / 642 |
+| abismo | 339 | 253 | 135-210 | **190** | 637 / 642; girado, 673 / 691 |
 | cebolla | 195 | 135 | 45-90 | **90** | 243 / 246 |
 | infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 961 / 977; p. 999999: 928 / 933 |
 | malla | 133 | 99 | 95-140 | **115** | 870 / 879 |
@@ -235,7 +235,7 @@ Una por sesión, en el orden del apartado 8: primero las que estrenan cimientos 
 5. El tiempo del apartado 5, con `banco/tiempos.py`. En `rondas`, 900 ms: los 280 llegan con la GPU, en la fase 6.
 6. El corpus que no es de la arena no cambia.
 
-> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico` y `discontinua`. El punto 5 no se puede juzgar sin un M1. `Caja.lean` y `Disco.lean`, demostrados sobre enteros (el redondeo del `float`, no). `Guion.lean` da la cota de `discontinua`. `Mosaico.lean`, la de `mosaico`, y `Corrido.lean`, leer el contenido según se descomprime. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
+> **Estado:** hechas `puntos`, `rondas` (sin GPU), `recortes`, `cadena`, `agujas` (exacta, sin estimador), `bucle`, `texturas` (la que aquí se llama `formulario`), `trozos` (cubre `plano`), `imagen`, `reticula`, `mosaico`, `discontinua` y `tinta` (los trazos finos de `plano`, también girados; `Tinta.lean`). El punto 5 no se puede juzgar sin un M1. `Caja.lean` y `Disco.lean`, demostrados sobre enteros (el redondeo del `float`, no). `Guion.lean` da la cota de `discontinua`. `Mosaico.lean`, la de `mosaico`, y `Corrido.lean`, leer el contenido según se descomprime. El punto 2 se cumple con una tolerancia, no con dibujo idéntico: MuPDF suaviza los bordes de otra forma.
 
 ### Fase 6. Al límite
 
@@ -298,6 +298,7 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 - **Algoritmo:** lo menor que un píxel se suma como área; lo visible, por el camino de teselas. Glifo de menos de un píxel: el área de su contorno en su sitio; si es mayor, su contorno.
 - **Precisión:** la página mide 381 km. Coordenadas en `double` hasta restar el origen de la tesela.
 - **La rompen:** transparencia, polígonos de distinto color solapados (ahí manda el orden), texto grande.
+- **Hecho:** los trazos finos van por `tinta`, con cualquier matriz. Las rondas nuevas giran la página, y eso dejaba fuera el atajo de los rectángulos.
 
 ### 8.4 `imagen` (gigapixel)
 
