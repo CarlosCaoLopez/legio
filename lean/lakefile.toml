@@ -5,7 +5,7 @@ defaultTargets = ["Nucleos", "emisor"]
 # Los teoremas. `lake build` los comprueba todos.
 [[lean_lib]]
 name = "Nucleos"
-roots = ["Flate", "Trozos", "Orden", "Oclusion", "Convexo", "Rondas", "Cadena", "Hojas", "Disco", "Caja", "Guion", "Corrido", "Mosaico", "Tinta"]
+roots = ["Flate", "Trozos", "Orden", "Oclusion", "Convexo", "Rondas", "Cadena", "Hojas", "Disco", "Caja", "Guion", "Corrido", "Mosaico", "Tinta", "Vueltas"]
 
 # El generador de C: `lake exe emisor CARPETA` escribe los ficheros de gen/.
 [[lean_exe]]
