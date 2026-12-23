@@ -56,7 +56,7 @@ void documento_cierra(Documento *d) {
 }
 
 static uint32_t rutas_activas(void) {                     // MOTOR_SIN=puntos,rondas,... apaga rutas: para las pruebas
-    static const struct { const char *n; uint32_t r; } R[] = {{"puntos", R_PUNTOS}, {"rondas", R_RONDAS}, {"recortes", R_RECORTES}, {"cadena", R_CADENA}, {"agujas", R_AGUJAS}, {"bucle", R_BUCLE}, {"texturas", R_TEXTURAS}, {"trozos", R_TROZOS}, {"corrido", R_CORRIDO}};
+    static const struct { const char *n; uint32_t r; } R[] = {{"puntos", R_PUNTOS}, {"rondas", R_RONDAS}, {"recortes", R_RECORTES}, {"cadena", R_CADENA}, {"agujas", R_AGUJAS}, {"bucle", R_BUCLE}, {"texturas", R_TEXTURAS}, {"trozos", R_TROZOS}, {"corrido", R_CORRIDO}, {"tinta", R_TINTA}};
     uint32_t r = R_TODAS; const char *s = getenv("MOTOR_SIN");
     for (size_t i = 0; s && i < sizeof R / sizeof *R; i++) if (strstr(s, R[i].n)) r &= ~R[i].r;
     return r;

@@ -9,6 +9,7 @@
 #include <mupdf/pdf.h>
 
 // ---- geometría, siempre en píxeles del lienzo (y hacia abajo)
+typedef struct { double x, y; } Pt;
 typedef struct { float x0, y0, x1, y1; } Seg;
 typedef struct { float x0, y0, x1, y1, dens; } Caja;      // rectángulo con su densidad de tinta
 enum { G_TODO, G_CAJAS, G_AREA, G_NOCERO, G_PARIMPAR, G_CIRCULO, G_PUNTOS, G_COB };
@@ -56,7 +57,7 @@ typedef struct Motor { Memoria M; fz_context *ctx; pdf_document *doc; const uint
     VEC(struct FunG { int num; Funcion *f; }) funs;
     struct Motor *fijo;                                   // lo que sirve para otras páginas del documento (los formularios ya leídos), o NULL
     double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
-enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_CORRIDO = 256, R_TODAS = 511 };
+enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_CORRIDO = 256, R_TINTA = 512, R_TODAS = 1023 };
 
 // escena.c
 void interpreta(Motor *M, Lista *L, const Lexico *l, pdf_obj *res, Mat m, const void *gs, int32_t clip);   // gs: estado heredado, o NULL
@@ -82,6 +83,13 @@ void evalua(const Funcion *f, int n, const double *x, const double *y, float *sa
 void ruta_puntos(Motor *M, Lista *L, Geo *g);             // G_PUNTOS -> G_COB
 void ruta_recortes(Motor *M, Lista *L);                   // cadenas largas de recortes -> una sola capa
 int ruta_agujas(Motor *M, const Geo *g, int w, int h, float *cob, int x0, int y0, int cw, int ch);
+// Ruta tinta. La rejilla de un hilo: diferencias de cobertura por fila, w + 2 columnas, en unidades de 2^-32 y módulo 2^64.
+typedef struct Plano { uint64_t *d; uint8_t *viva; int w, h, mal; size_t n; } Plano;   // viva: filas ya puestas a cero; n: piezas
+int tinta_cabe(const Lista *L, size_t subs);
+void tinta_empieza(Memoria *m, Plano *P, int w, int h);
+void tinta_pieza(Plano *P, const Pt *q, int n);            // un polígono convexo
+int tinta_cerrado(Plano *P, const Pt *q, size_t n, Mat m, Mat inv, double hw);   // el trazo de cada lado; 0 si ninguno mide nada
+int tinta_acaba(Memoria *m, const Plano *p, int n, int w, int h, Geo *g);   // -> G_COB. 0: nada que dibujar; -1: no se puede fiar
 void capa_imagen(Motor *M, const Pintura *p, Capa *c);
 void capa_malla(Motor *M, const Pintura *p, Capa *c, int tipo);
 int ruta_cadena(Motor *M, int pagina, pdf_obj **pag, pdf_obj *hereda[4]);   // MediaBox, CropBox, Rotate, Resources

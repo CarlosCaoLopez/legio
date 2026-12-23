@@ -59,6 +59,7 @@ TRAZOS = {
     'marcos-y-macizos': trazo('6 w', lambda: f'{n()} {n()} 2 {n(9)} re\n', lambda: f'{n()} {n()} {n(9)} 0 re\n', lambda: f'{n()} {n()} 0 0 re\n'),
     'finos-y-otros': trazo('.05 w', re_, lambda: f'{n()} {n()} m {n()} {n()} l {n()} {n()} l h\n', lambda: f'{n()} {n()} m\n', fin='s'),
     'sigue-tras-re': trazo('1 w', lambda: re_() + f'{n()} {n()} l {n()} {n()} l\n', lambda: caja() + f'{n()} {n()} l h\n', lambda: f'{n()} {n()} m {n()} {n()} {n()} {n()} {n()} {n()} c h\n'),
+    'finos-girados': trazo('.8 .6 -.6 .8 200 0 cm .3 w', re_), 'finos-girados-y-otros': trazo('1 J .8 .6 -.6 .8 200 0 cm .3 w', re_, lambda: f'{n()} {n()} m {n()} {n()} l\n', lambda: f'{n()} {n()} m\n', lambda: f'{n()} {n()} m {n()} {n()} {n()} {n()} {n()} {n()} c h\n'),
     'girados': trazo('.8 .6 -.6 .8 200 0 cm 1 w', re_), 'de-lado': trazo('0 1 -1 0 1000 0 cm 3 w', re_), 'redondos': trazo('1 j 5 w', re_),
     'union-en-bisel': trazo('2 j 5 w', re_), 'discontinuos': trazo('[9 4] 0 d 1 w', re_), 'transparentes': trazo('/G gs 4 w', re_),
 }

@@ -162,6 +162,41 @@ tiras = '0 g\n' + '\n'.join(f'{x / 10:.2f} 0 m {x / 10 + .05:.2f} 0 l {x / 10 + 
 caso('agujas', 'tiras-alineadas', pdf(tiras), 1)
 
 
+# ---- tinta
+def marcos(ancho, antes='', lado=1.2, k=200, fin='S', gira=0, otros=()):
+    r = random.Random(5); p = 360 / k; c, s = math.cos(gira), math.sin(gira); q = [f'{antes} {ancho} w {c:.9f} {s:.9f} {-s:.9f} {c:.9f} {200 - 200 * c + 200 * s:.6f} {200 - 200 * s - 200 * c:.6f} cm']
+    for i in range(k * k): x, y = 20 + i % k * p, 20 + i // k * p; q.append(r.choice(otros)(x, y) if otros and i % 5 == 2 else f'{x:.4f} {y:.4f} {lado} {lado} re')
+    return '\n'.join(q) + ' ' + fin
+def marcos_cuenta(ancho, lado=1.2, k=200):               # lo de fuera de cada marco menos su hueco, píxel a píxel
+    p = 360 / k; b = np.arange(LADO); x = 20 + np.arange(k)[:, None] * p
+    def t(d): return np.clip(np.minimum(x + lado + d, b + 1) - np.maximum(x - d, b), 0, 1).sum(0)
+    f, h = t(ancho / 2), t(-ancho / 2); v = 255 * (1 - np.minimum(1, np.outer(f, f) - np.outer(h, h)))[::-1]; return np.repeat(v[..., None], 3, 2)
+OTROS = [lambda x, y: f'{x:.3f} {y:.3f} m {x + 40:.3f} {y + 3:.3f} l', lambda x, y: f'{x:.3f} {y:.3f} m {x + 3:.3f} {y:.3f} {x + 3:.3f} {y + 4:.3f} {x:.3f} {y + 4:.3f} c h',
+         lambda x, y: f'{x:.3f} {y:.3f} m {x:.3f} {y:.3f} l h', lambda x, y: f'{x:.3f} {y:.3f} m', lambda x, y: f'{x - 900:.3f} {y:.3f} m {x + 900:.3f} {y + 700:.3f} l h', lambda x, y: f'{x:.3f} {y:.3f} 0 2 re']
+# SOLAPE: trazos finos unos encima de otros. Con la ruta y sin ella se suman las áreas, que no es unirlas, y por eso se apartan de MuPDF: ahí solo se
+# exige que la ruta no cambie nada. Lo mismo donde MuPDF a 4 veces el tamaño dibuja otra cosa: el grosor cero (un píxel más fino) y los guiones de milésimas.
+SOLAPE = 255
+for n_, a_ in (('control', .1), ('muy-fino', .004), ('casi-un-pixel', .7)): caso('tinta', n_, pdf(marcos(a_)), 1, verdad=lambda a=a_: marcos_cuenta(a), cerca=.05)
+caso('tinta', 'varios-pixeles', pdf(marcos(.2, lado=7.7)), 1, cerca=.05, tope=SOLAPE)
+caso('tinta', 'girados', pdf(marcos(.12, gira=.26)), 1, cerca=.05)
+caso('tinta', 'de-lado', pdf(marcos(.12, gira=math.pi / 2)), 1, cerca=.05)
+caso('tinta', 'sesgados', pdf('1 .3 .8 .9 -160 -60 cm ' + marcos(.12)), 1, cerca=.05)
+caso('tinta', 'grosor-cero', pdf('2 0 0 2 0 0 cm ' + marcos(0, lado=.6)), 0, tope=SOLAPE)         # el más fino es un píxel: no es fino
+caso('tinta', 'gruesos', pdf(marcos(.9)), 0, tope=5)
+caso('tinta', 'pocos', pdf(marcos(.1, k=100)), 0)
+caso('tinta', 'translucido', pdf('/T gs ' + marcos(.12, gira=.26), GS), 1, cerca=.05)
+caso('tinta', 'con-modo', pdf('1 .8 .2 rg 0 0 400 400 re f 0 .5 1 RG /M gs ' + marcos(.12, gira=.26), GS), 1, cerca=.05)
+caso('tinta', 'revueltos', pdf(marcos(.05, gira=.26, otros=OTROS)), 1, cerca=.05, tope=SOLAPE)
+caso('tinta', 'remates-redondos', pdf('1 J ' + marcos(.12, otros=OTROS)), 1, cerca=.2, tope=SOLAPE)   # sin la ruta, las cajas y los lados se pintan por separado
+caso('tinta', 'remates-translucidos', pdf('1 J /T gs ' + marcos(.12, otros=OTROS), GS), 1, cerca=.05, tope=SOLAPE)   # y aquí juntos: igual
+caso('tinta', 'discontinuos', pdf('[.4 .3] 0 d ' + marcos(.12, gira=.26)), 1, cerca=.05, tope=2)
+caso('tinta', 'guiones-diminutos', pdf('[.004 .004] 0 d ' + marcos(.12, gira=.26)), 1, cerca=.05, tope=SOLAPE)
+caso('tinta', 'dos-seguidos', pdf(marcos(.12) + '\n1 0 0 RG ' + marcos(.1, gira=.1)), 1, cerca=.05, tope=SOLAPE)
+caso('tinta', 'en-formulario', pdf(marcos(.08) + ' q /X Do Q /X Do', '/XObject<</X 10 0 R>>', [(10, flujo('/Type/XObject/Subtype/Form/BBox[0 0 400 400]', marcos(.08, gira=.2).encode()))]), 1, cerca=.05, tope=SOLAPE)
+caso('tinta', 'relleno-y-trazo', pdf('.9 1 .8 rg ' + marcos(.12, gira=.26, fin='B')), 1, cerca=.05)
+caso('tinta', 'lejisimos', pdf(marcos(.12, otros=[lambda x, y: f'{x * 1e30:.0f} {y:.3f} 5 5 re'])), None, cerca=1.5, tope=4)
+
+
 # ---- funciones: bucle y rondas
 def sombra_f(ps, dom=100, rango=3, pre=''):
     return pdf(f'{pre}{LADO / dom} 0 0 {LADO / dom} 0 0 cm /S sh', '/Shading<</S 10 0 R>>', [(10, f'<</ShadingType 1/ColorSpace/{"DeviceRGB" if rango == 3 else "DeviceGray"}/Domain[0 {dom} 0 {dom}]/Function 11 0 R>>'.encode()),
@@ -305,8 +340,8 @@ trozo('orden-desconocida', 0, medio='1 0 0 0 k')
 trozo('matrices-seguidas', None, medio='1.001 0 0 0.999 0 0 cm ' * 400)
 trozo('fuente-que-falta', 0, medio='BT /Nada 9 Tf ET')
 trozo('muchos-q', None, medio='q 1 w ' * 90)
-SALTA = {'puntos': r'^puntos: (\d|grandes)', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d', 'trozos': r'^ *interpretar en \d'}
-APAGABLE = {'puntos', 'rondas', 'recortes', 'cadena', 'agujas', 'bucle', 'texturas', 'trozos'}
+SALTA = {'puntos': r'^puntos: (\d|grandes)', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d', 'tinta': '^tinta:', 'trozos': r'^ *interpretar en \d'}
+APAGABLE = {'puntos', 'rondas', 'recortes', 'cadena', 'agujas', 'bucle', 'texturas', 'trozos', 'tinta'}
 
 
 def dibuja(f, sal, pags, lado=LADO, **env):
@@ -345,7 +380,7 @@ with tempfile.TemporaryDirectory() as t:
         if salta is not None and si != bool(salta): q.append('salta y no debía' if si else 'no salta')
         if A.memoria: mal += bool(q); print(f'{ruta:12s}{nombre:24s}  {"; ".join(q)}', flush=True); continue
         d1 = dif(x, dibuja(f, t + '/y', pg, MOTOR_SIN=ruta)[0]) if ruta in APAGABLE else 0
-        if d1 > (0 if 'exacta' in k else k.get('tope', 1.5)): q.append('cambia sin la ruta')
+        if d1 > (0 if 'exacta' in k else k.get('cerca', k.get('tope', 1.5))): q.append('cambia sin la ruta')
         d2 = d3 = None
         if 'verdad' in k:                    # como mucho medio nivel; donde manda el suavizado de los recortes, no peor que MuPDF a este tamaño
             ve = [k['verdad']()]; d3 = dif(x, ve)
