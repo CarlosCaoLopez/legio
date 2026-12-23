@@ -1,5 +1,6 @@
 # make            compila ./legio     (antes: terceros/mupdf.sh .trabajo)
 # make asan       ./legio-asan, con ASan y UBSan      make tsan   ./legio-tsan
+#                 en Linux, `setarch -R ./legio-tsan …`: sin eso puede no arrancar (código 66 o 139) y parecer que no hay avisos
 CC     ?= cc
 MUPDF  ?= .trabajo/mupdf-1.28.7-source
 O      ?= .trabajo/obj
