@@ -34,8 +34,26 @@ static Estado *recoge(Filas *F, uint64_t pos) {
     pthread_mutex_unlock(&F->ce); return e;
 }
 
+// Media y Paeth de tres en tres bytes. Cada píxel espera al de su izquierda, que va en un registro y no en memoria. Lee y escribe un byte de más,
+// que luego se pisa o cae en el borde. Devuelve los bytes hechos; el resto, uno a uno.
+typedef int16_t Ancho __attribute__((vector_size(16))); typedef uint8_t Corto __attribute__((vector_size(8)));
+EN_LINEA Ancho abre(const uint8_t *p) { Corto t = {0}; memcpy(&t, p, 4); return __builtin_convertvector(t, Ancho); }
+EN_LINEA void cierra(uint8_t *p, Ancho v) { const Corto t = __builtin_convertvector(v, Corto); memcpy(p, &t, 4); }
+EN_LINEA Ancho positivo(Ancho v) { const Ancho m = v >> 15; return (v ^ m) - m; }
+static size_t de_tres(int f, const uint8_t *x, const uint8_t *b, uint8_t *o, size_t n) {
+    if (n < 4) return 0;
+    size_t i = 0; Ancho a = abre(o - 3), c = abre(b - 3);
+    if (f == 3) for (; i + 4 <= n; i += 3) { a = (abre(x + i) + ((a + abre(b + i)) >> 1)) & 255; cierra(o + i, a); }
+    else for (; i + 4 <= n; i += 3) {                     // Predictor.paeth_ok; las diferencias caben (paeth_cabe)
+        const Ancho d = abre(b + i), u = d - c, v = a - c, pa = positivo(u), pb = positivo(v), pc = positivo(u + v);
+        const Ancho no = (pa > pb) | (pa > pc), es_c = pb > pc;
+        a = (abre(x + i) + ((a & ~no) | (no & ((d & ~es_c) | (c & es_c))))) & 255; cierra(o + i, a); c = d;
+    }
+    return i;
+}
 // n bytes de una fila desde una columna: x, las diferencias; b, lo de arriba; o, lo que sale. A la izquierda de las tres hay nc bytes que se pueden leer.
 static void deshace(int f, int nc, const uint8_t *x, const uint8_t *b, uint8_t *o, size_t n) {
+    if (nc == 3 && f > 2) { const size_t k = de_tres(f, x, b, o, n); x += k; b += k; o += k; n -= k; }
     const uint8_t *a = o - nc, *c = b - nc;
     if (f == 0) memcpy(o, x, n);
     else if (f == 1) for (size_t i = 0; i < n; i++) o[i] = (uint8_t)(x[i] + a[i]);

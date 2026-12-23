@@ -17,3 +17,12 @@ Ronda 524751867, 46.341², 1000 px, contra la respuesta exacta de la arena (`ref
 | MuPDF (`MOTOR_RESERVA=1`) | 4,32 | 218 | 681.325 |
 
 La ruta queda en el redondeo a 8 bits. MuPDF no promedia todos los píxeles al reducir, así que no sirve de vara en este caso.
+
+## Lo que falta por medir
+
+Las tomas sueltas con la máquina cargada (prioridad baja) no cuentan. Se han hecho dos versiones, en commits separados, y la segunda solo se queda si gana un 2 % o más:
+
+- **`b3a7fae`, plan sencillo:** los cinco filtros, byte a byte.
+- **La siguiente, media y Paeth de tres en tres bytes** (`de_tres` en `predictor.c`): el píxel de la izquierda va en un registro. **Sin medir.** Si no gana, se quita entera: nada más depende de ella.
+
+Dos hipótesis más, sin probar: juntar la cabeza de un tramo con el anterior sin esperar por él, y deshacer dos filas a la vez con una columna de retraso.
