@@ -98,7 +98,7 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 
 | Prueba | Mejor hoy | Suelo de hoy | Presupuesto | Objetivo | Aquí, Ryzen (mín. / mediana) |
 |---|---|---|---|---|---|
-| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2275 / 2286 |
+| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2275 / 2286; con predictor, sin medir |
 | enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 739 / 774, sin GPU |
 | helipuerto | 352 | 255 | 150-240 | **220** | 416 / 423 |
 | abismo | 339 | 253 | 135-210 | **190** | 637 / 642; girado, 673 / 691 |
@@ -302,11 +302,12 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 
 ### 8.4 `imagen` (gigapixel)
 
-- **Condición:** 8 bits, RGB o gris, sin predictor, máscara ni `/Decode`; ejes sin girar; reducción.
+- **Condición:** 8 bits, RGB o gris, sin máscara ni `/Decode`; con o sin predictor (PNG o TIFF); ejes sin girar; reducción.
 - **Algoritmo:** sustituir la marca y sumar en la casilla de destino en la misma pasada, con una tabla de 64 KB por trozo. La imagen descomprimida no se escribe nunca. Filtro de caja exacto con sumas enteras por trozos, que se juntan en los bordes.
 - **Lo que sobra de otros:** en la GPU, el inflado dio un tercio que en la CPU; las tablas con parejas de literales no ayudan (medido por Teseo).
-- **La rompen:** bloques sin comprimir o de tabla fija, predictor PNG, un comienzo de bloque falso.
-- **Demostrado:** `Caja.lean`, la suma por trozos sin desbordar.
+- **La rompen:** bloques sin comprimir o de tabla fija, un comienzo de bloque falso, un filtro de fila que no existe.
+- **Hecho:** el predictor. Las rondas nuevas mezclan los cinco filtros de fila; cada tramo empieza en la primera fila que no mira la de arriba y se cose con el anterior.
+- **Demostrado:** `Caja.lean`, la suma por trozos sin desbordar; `Predictor.lean`, deshacer las filas por tramos.
 
 ### 8.5 `recortes` (cebolla)
 

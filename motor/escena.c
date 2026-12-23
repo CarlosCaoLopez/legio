@@ -17,12 +17,15 @@ Mat matriz_de(Motor *M, pdf_obj *o) {
     double v[6]; for (int i = 0; i < 6; i++) v[i] = num_de(M, pdf_array_get(M->ctx, o, i));
     return (Mat){v[0], v[1], v[2], v[3], v[4], v[5]};
 }
-int flujo_crudo(Motor *M, pdf_obj *o, const uint8_t **z, size_t *n) {
+int flujo_flate(Motor *M, pdf_obj *o, const uint8_t **z, size_t *n, pdf_obj **parms) {
     fz_context *ctx = M->ctx; const int num = pdf_to_num(ctx, o);
-    if (!M->fich || !num || M->doc->crypt || da(M, o, "DecodeParms") || da(M, o, "DP") || da(M, o, "F")) return 0;
+    if (!M->fich || !num || M->doc->crypt || da(M, o, "DP") || da(M, o, "F")) return 0;
     pdf_obj *f = da(M, o, "Filter");
     if (pdf_is_array(ctx, f)) { if (pdf_array_len(ctx, f) != 1) return 0; f = pdf_array_get(ctx, f, 0); }
     if (!pdf_name_eq(ctx, f, PDF_NAME(FlateDecode))) return 0;
+    pdf_obj *p = da(M, o, "DecodeParms"); if (pdf_is_array(ctx, p)) { if (pdf_array_len(ctx, p) != 1) return 0; p = pdf_array_get(ctx, p, 0); }
+    if (p && !pdf_is_null(ctx, p) && !pdf_is_dict(ctx, p)) return 0;
+    *parms = pdf_is_dict(ctx, p) ? p : NULL;
     const pdf_xref_entry *e = pdf_get_xref_entry_no_null(ctx, M->doc, num);
     const int64_t l = pdf_to_int64(ctx, da(M, o, "Length"));
     if (e->stm_buf || e->stm_ofs <= 0 || l <= 0 || (uint64_t)e->stm_ofs > M->nfich || (uint64_t)l > M->nfich - (uint64_t)e->stm_ofs) return 0;
@@ -32,6 +35,7 @@ int flujo_crudo(Motor *M, pdf_obj *o, const uint8_t **z, size_t *n) {
     while (q < fin && es_blanco(*q)) q++;
     return fin - q >= 9 && !memcmp(q, "endstream", 9);
 }
+int flujo_crudo(Motor *M, pdf_obj *o, const uint8_t **z, size_t *n) { pdf_obj *p; return !da(M, o, "DecodeParms") && flujo_flate(M, o, z, n, &p); }
 // Los bytes de un flujo. *m se suelta con inflar_suelta si *ns >= 0; si no, son de un fz_buffer guardado en M->bufs.
 #include "inflar.h"
 static const uint8_t *bytes_de(Motor *M, pdf_obj *o, size_t *n, uint8_t **m, int64_t *ns) {

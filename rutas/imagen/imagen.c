@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 CarlosCaoLopez
 // SPDX-License-Identifier: AGPL-3.0-only
-// Ruta `imagen`: 8 bits, RGB o gris, Flate sin predictor, ejes sin girar y reduciendo. Filtro de caja exacto que se suma según
+// Ruta `imagen`: 8 bits, RGB o gris, Flate con o sin predictor (predictor.c), ejes sin girar y reduciendo. Filtro de caja exacto que se suma según
 // sale de inflar, desde cualquier hilo y en cualquier orden: la imagen descomprimida no se guarda nunca.
 #include "../../motor/motor.h"
 #include "../../motor/inflar.h"
+#include "predictor.h"
 #include <pthread.h>
 
 #define FALLA(t) falla(&M->M, t)
@@ -47,6 +48,9 @@ static Peso *pesos(Motor *M, int n, double e, double p, int m0) {   // el píxel
     }
     return r;
 }
+static int64_t parametro(Motor *M, pdf_obj *d, const char *k, int64_t falta) {   // -1 si no es un entero
+    pdf_obj *o = d ? pdf_dict_gets(M->ctx, d, k) : NULL; return !o ? falta : pdf_is_int(M->ctx, o) ? pdf_to_int64(M->ctx, o) : -1;
+}
 void capa_imagen(Motor *M, const Pintura *p, Capa *c) {
     fz_context *ctx = M->ctx; pdf_obj *o = p->obj, *q; Obra O = {0}; const uint8_t *z; size_t nz; const Mat m = p->m;
     #define DA(k) pdf_dict_gets(ctx, o, k)
@@ -56,14 +60,24 @@ void capa_imagen(Motor *M, const Pintura *p, Capa *c) {
     if ((q = DA("Decode"))) for (int i = 0; i < 2 * O.nc; i++) if (num_de(M, pdf_array_get(ctx, q, i)) != (i & 1)) FALLA("imagen con Decode");
     const int gira = fabs(m.a) < 1e-9 * fabs(m.b); if (gira || fabs(m.b) > 1e-9 * fabs(m.a) || fabs(m.c) > 1e-9 * fabs(m.d)) FALLA("imagen girada");
     if (fabs(m.a) > (double)w || fabs(m.d) > (double)h) FALLA("imagen ampliada");
-    if (!flujo_crudo(M, o, &z, &nz)) FALLA("imagen con otro filtro");
+    pdf_obj *dp; if (!flujo_flate(M, o, &z, &nz, &dp)) FALLA("imagen con otro filtro");
+    // Predictor: 1, ninguno; 2, TIFF; 10 a 15, PNG, y cuál lo dice cada fila. Lo demás, y las filas que no son las de la imagen, a la reserva.
+    const int64_t pre = parametro(M, dp, "Predictor", 1), png = pre >= 10;
+    if (pre != 1 && pre != 2 && (pre < 10 || pre > 15)) FALLA("imagen con un predictor que no existe");
+    if (pre != 1 && (parametro(M, dp, "Colors", 1) != O.nc || parametro(M, dp, "BitsPerComponent", 8) != 8 || parametro(M, dp, "Columns", 1) != w)) FALLA("imagen con un predictor de otras filas");
     O.w = (int)w; O.h = (int)h; O.fila = (uint64_t)w * (uint64_t)O.nc; O.cw = c->w; O.ch = c->h;
     O.px = pesos(M, O.w, m.e, m.a / (double)w, c->x0); O.py = pesos(M, O.h, m.f + m.d, -m.d / (double)h, c->y0);   // la fila 0 está arriba: y = 1
-    cronica("imagen: %d x %d sin guardar", O.w, O.h);
     const int nh = hilos_cuantos(); const size_t na = (size_t)O.cw * (size_t)O.ch * (size_t)O.nc * 4 + 64; O.ac = pide(&M->M, (size_t)nh * 8); O.tmp = pide(&M->M, (size_t)nh * 8);
     for (int i = 0; i < nh; i++) { O.ac[i] = pide0(&M->M, na); O.tmp[i] = pide0(&M->M, (size_t)(O.cw + 4) * (size_t)O.nc * 4); }
-    const int64_t n = inflar_a(z, nz, trozo, &O, O.fila * (uint64_t)h + 4096, INFLAR_TROZO);
-    if (n < 0 || (uint64_t)n < O.fila * (uint64_t)h) FALLA("imagen que no se infla entera");
+    const uint64_t pide_n = (O.fila + (uint64_t)png) * (uint64_t)h; int64_t n;
+    if (pre == 1) n = inflar_a(z, nz, trozo, &O, pide_n + 4096, INFLAR_TROZO);
+    else {
+        Filas *F = filas_crea(nh, O.nc, O.fila, (uint64_t)h, (int)png, trozo, &O); if (!F) FALLA("no hay memoria");
+        n = inflar_a_tramos(z, nz, filas_llega, filas_acaba, F, pide_n + 4096, INFLAR_TROZO);
+        if (!filas_suelta(F)) FALLA("imagen con un filtro de fila que no existe");
+    }
+    if (n < 0 || (uint64_t)n < pide_n) FALLA("imagen que no se infla entera");
+    cronica("imagen: %d x %d sin guardar%s", O.w, O.h, pre == 1 ? "" : ", con predictor");
     double x0 = m.e, x1 = m.e + m.a, y0 = m.f, y1 = m.f + m.d; if (x0 > x1) { const double t = x0; x0 = x1; x1 = t; } if (y0 > y1) { const double t = y0; y0 = y1; y1 = t; }
     for (int y = 0; y < c->h; y++) for (int x = 0; x < c->w; x++) {
         float s[3] = {0}, *d = c->p + ((size_t)y * (size_t)c->w + (size_t)x) * 4; for (int i = 0; i < nh; i++) { const float *a = O.ac[i] + ((size_t)y * (size_t)c->w + (size_t)x) * (size_t)O.nc; for (int k = 0; k < O.nc; k++) s[k] += a[k]; }

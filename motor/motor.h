@@ -97,3 +97,4 @@ int ruta_cadena(Motor *M, int pagina, pdf_obj **pag, pdf_obj *hereda[4]);   // M
 // Bytes de un flujo Flate sin predictor ni cifrado, tal como están en el fichero. 0 si no es de esos.
 const uint8_t *bytes_flujo(Motor *M, pdf_obj *o, size_t *n);   // descomprimidos; se guardan hasta acabar la página
 int flujo_crudo(Motor *M, pdf_obj *o, const uint8_t **z, size_t *n);
+int flujo_flate(Motor *M, pdf_obj *o, const uint8_t **z, size_t *n, pdf_obj **parms);   // lo mismo, y si trae /DecodeParms los deja en *parms (NULL si no)

@@ -6,7 +6,7 @@
 De cada uno se mira: si la ruta salta cuando debe y no salta cuando no; que el dibujo es el mismo sin la ruta; y que
 se parece a MuPDF (MOTOR_RESERVA=1) o, en las funciones, donde MuPDF solo muestrea una rejilla, a una cuenta aparte en Python.
 """
-import argparse, math, os, random, re, struct, subprocess, sys, tempfile, zlib
+import argparse, itertools, math, os, random, re, struct, subprocess, sys, tempfile, zlib
 import numpy as np
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -113,15 +113,38 @@ caso('imagen', 'tabla-fija', con_imagen(D8, z(cru, 6, zlib.Z_FIXED)), 1)
 caso('imagen', 'solo-huffman', con_imagen(D8, z(cru, 6, zlib.Z_HUFFMAN_ONLY)), 1)
 falso = np.frombuffer((z(cru)[2:90000] * 60)[:len(cru)], np.uint8).reshape(im.shape)      # lo descomprimido está lleno de comienzos de bloque
 caso('imagen', 'comienzos-falsos', con_imagen(D8, z(falso.tobytes(), 0)), 1, verdad=lambda: caja(falso))
-fil = b''.join(b'\x02' + ((im[i].astype(int) - (im[i - 1] if i else 0)) & 255).astype(np.uint8).tobytes() for i in range(1300))
-caso('imagen', 'predictor', con_imagen(D8 + '/DecodeParms<</Predictor 15/Colors 3/Columns 1300>>', z(fil)), 0)
+def filtra(im, fs, paso=None):            # las filas de un PNG con los filtros `fs`, que se repiten; paso: bytes a la izquierda, si no son los del píxel
+    h = im.shape[0]; x = im.reshape(h, -1).astype(int); k = paso or im.shape[2]; b = np.vstack([x[:1] * 0, x[:-1]]); a, c = (np.hstack([v[:, :k] * 0, v[:, :-k]]) for v in (x, b)); p = a + b - c; pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    q = [x * 0, a, b, (a + b) // 2, np.where((pa <= pb) & (pa <= pc), a, np.where(pb <= pc, b, c))]; return b''.join(bytes([f]) + ((x[i] - q[f][i]) & 255).astype(np.uint8).tobytes() for i, f in zip(range(h), itertools.cycle(fs)))
+def parms(p=15, c=3, w=1300, mas=''): return f'/DecodeParms<</Predictor {p}/Colors {c}/Columns {w}{mas}>>'
+azarosos = [int(v) for v in np.random.default_rng(8).integers(0, 5, 1300)]; fil = filtra(im, azarosos); gr = im[:, :, 2:]
+def pred(nombre, datos, dic, salta, d8=D8, v=lambda: caja(im), **k): caso('imagen', nombre, con_imagen(d8 + dic, z(datos)), salta, **({'verdad': v} if v else {}), **k)
+for f, n in enumerate(['ninguno', 'izquierda', 'arriba', 'media', 'paeth']): pred('filas-' + n, filtra(im, [f]), parms(10 + f), 1)
+pred('filas-mezcladas', fil, parms(), 1)
+pred('filas-de-arriba', filtra(im, [2, 4, 3]), parms(), 1)                  # ninguna se puede hacer sin la anterior
+pred('filas-otro-numero', fil, parms(11), 1)                               # el filtro lo dice cada fila, no el /Predictor
+pred('filas-de-azar', filtra(falso, azarosos), parms(), 1, v=lambda: caja(falso))
+D1 = D8.replace('RGB', 'Gray'); pred('filas-gris', filtra(gr, azarosos), parms(c=1), 1, D1, lambda: caja(gr.repeat(3, 2)))
+pred('filas-en-lista', fil, '/DecodeParms[<</Predictor 15/Colors 3/Columns 1300/BitsPerComponent 8>>]', 1)
+pred('filas-de-mas', fil + b'\x09' * 3000, parms(), 1)
+pred('tiff', (im - np.hstack([im[:, :1] * 0, im[:, :-1]])).tobytes(), parms(2), 1)
+pred('predictor-uno', cru, parms(1, 1, 7), 1)
+pred('parametros-nulos', cru, '/DecodeParms[null]', 1)
+i7 = 700 * 3901; pred('filtro-que-no-existe', fil[:i7] + b'\x07' + fil[i7 + 1:], parms(), 0, v=None)
+pred('filas-cortas', fil[:len(fil) // 2], parms(), 0, v=None, tope=60)
+pred('ultima-fila-corta', fil[:-1], parms(), 0, v=None)
+pred('otros-colores', filtra(im, azarosos, 1), parms(c=1, w=3900), 0, v=None, igual=con_imagen(D8, z(cru)))       # las mismas filas, pero la izquierda es otro byte
+pred('otras-columnas', fil, parms(w=1299), 0, v=None, tope=60)
+pred('sin-columnas', fil, '/DecodeParms<</Predictor 15/Colors 3>>', 0, v=None, tope=60)
+pred('predictor-que-no-existe', cru, parms(7), 0, v=None, igual=con_imagen(D8, z(cru)))
+pred('parametros-16-bits', fil, parms(mas='/BitsPerComponent 16'), 0, v=None, tope=60)
 caso('imagen', 'decode-al-reves', con_imagen(D8 + '/Decode[1 0 1 0 1 0]', z(cru)), 0)
 caso('imagen', 'girada', con_imagen(D8, z(cru), '250 120 -120 250 140 20 cm'), 0)
 caso('imagen', 'volteada', con_imagen(D8, z(cru), '-360 0 0 -360 380 380 cm'), 1)
 caso('imagen', 'ampliada', con_imagen('/Width 40/Height 40/BitsPerComponent 8/ColorSpace/DeviceRGB', z(imagen(40, 40).tobytes())), 0, tope=3)
 caso('imagen', 'mascara-suave', con_imagen(D8 + '/SMask 11 0 R', z(cru), objs=[(11, flujo('/Type/XObject/Subtype/Image/Width 1300/Height 1300/BitsPerComponent 8/ColorSpace/DeviceGray', im[:, :, 0].tobytes()))]), 0)
 g4 = (im[:, :, 1] >> 4); caso('imagen', 'cuatro-bits', con_imagen('/Width 1300/Height 1300/BitsPerComponent 4/ColorSpace/DeviceGray', z((g4[:, ::2] << 4 | g4[:, 1::2]).astype(np.uint8).tobytes())), 0)
-caso('imagen', 'corta', con_imagen(D8, z(cru[:len(cru) // 2])), None, tope=60)
+caso('imagen', 'corta', con_imagen(D8, z(cru[:len(cru) // 2])), 0, tope=60)
 
 
 # ---- reticula

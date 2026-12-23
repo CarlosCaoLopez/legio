@@ -20,6 +20,8 @@ dice "Hojas y rondas emitidas por Lean"
 cp gen/hojas.h pruebas/hojas.h; cc -O3 $cpu -Wall -Wextra pruebas/hojas.c -o "$t/hojas" -lm; "$t/hojas" | head -1 | tee "$t/h"; grep -q ': 0$' "$t/h"
 dice "Inflar por trozos contra zlib, con flujos estropeados"
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/inflar_prueba.c motor/inflar.c motor/hilos.c -o "$t/inflar" -lz -lm; "$t/inflar" -m "${MUTACIONES_Z:-10000}" 7
+dice "El predictor de imagen por tramos, contra una cuenta en serie"
+cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/predictor_prueba.c rutas/imagen/predictor.c motor/inflar.c motor/hilos.c -o "$t/predictor" -lz -lm; "$t/predictor" "${IMAGENES_P:-1000}" 7
 dice "PDFs que rompen cada condición"
 python3 pruebas/rotos.py --guarda | tee "$t/r" | tail -1   # sale con error si hay alguno mal: pipefail
 python3 pruebas/rotos.py --memoria --binario ./legio-asan > "$t/r" || { cat "$t/r"; exit 1; }; tail -1 "$t/r"
