@@ -1,0 +1,20 @@
+--- a/thirdparty/jbig2dec/jbig2.c
++++ b/thirdparty/jbig2dec/jbig2.c
+@@ -299,13 +299,14 @@
+ 
+         switch (ctx->state) {
+         case JBIG2_FILE_HEADER_MAYBE:
+-            /* Accept either a file header, or an embedded file. */
++            /* Only the segments of an embedded file are valid here. */
+             if (ctx->buf_wr_ix - ctx->buf_rd_ix < 9)
+                 return 0;
+             if (memcmp(ctx->buf + ctx->buf_rd_ix, jbig2_id_string, 8) == 0)
+             {
+-                ctx->state = JBIG2_FILE_HEADER;
+-                (void)jbig2_error(ctx, JBIG2_SEVERITY_WARNING, JBIG2_UNKNOWN_SEGMENT_NUMBER, "JBIG2 file header ignored in supposedly embedded stream");
++                /* ISO 32000-2, 7.4.7: the file header shall not be used in an embedded stream */
++                ctx->state = JBIG2_FILE_EOF;
++                return jbig2_error(ctx, JBIG2_SEVERITY_FATAL, JBIG2_UNKNOWN_SEGMENT_NUMBER, "JBIG2 file header in embedded stream");
+             }
+             else
+                 ctx->state = JBIG2_FILE_SEQUENTIAL_HEADER;
