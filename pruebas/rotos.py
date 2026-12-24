@@ -52,6 +52,14 @@ caso('puntos', 'escala-desigual', pdf(base + '2 0 0 0.5 0 0 cm 6 w ' + puntos([(
 caso('puntos', 'q-en-medio', pdf(base + puntos(P[:500]) + 'q 0 0 1 RG 7 w ' + puntos(P[500:700]) + 'Q ' + puntos(P[700:1500])), 1)
 caso('puntos', 'grandes', pdf('1 J 60 w 0.1 0.5 0.3 RG ' + puntos(P[:40])), None)
 caso('puntos', 'no-son-puntos', pdf('1 J 3 w ' + ''.join(f'{x:.2f} {y:.2f} m {x + 5:.2f} {y:.2f} l S\n' for x, y in P[:800])), 0)
+# De radio en radio y con coordenadas enteras: cada punto es una racha. Rehacer la tabla de sellos en cada una son minutos.
+def alternos(w, n): return pdf('1 J 0 0.3 0.1 RG\n' + ''.join(f'{w(i):.5f} w {x} {y} m {x} {y} l S\n' for i, (x, y) in enumerate(Pe[:n])))
+Pe = [(random.Random(i).randrange(20, 380), random.Random(-i).randrange(20, 380)) for i in range(60000)]
+caso('puntos', 'dos-grosores', alternos(lambda i: .3 + .4 * (i & 1), 60000), 1, segundos=30)
+caso('puntos', 'cien-grosores', alternos(lambda i: .2 + i % 100 * .14, 30000), 1, segundos=30)
+caso('puntos', 'cada-uno-el-suyo', alternos(lambda i: 1 * (i * .6180339887 % 1) + .1, 30000), 1, segundos=30)
+# Rachas de dos puntos en esquinas opuestas: cada una pide la cobertura de la página entera. Tiene que ir a la reserva antes de comerse la memoria.
+caso('puntos', 'lejanos', pdf('1 J\n' + ''.join(f'{3 + 2 * (i & 1)} w 0 {i % 256 / 255:.3f} 0 RG {5 + i % 7} 5 m {5 + i % 7} 5 l S 395 {395 - i % 9} m 395 {395 - i % 9} l S\n' for i in range(12000))), 1, segundos=60)
 caso('puntos', 'recortados', pdf('q 100 100 200 150 re W n ' + base + puntos(P) + 'Q'), 1)
 
 

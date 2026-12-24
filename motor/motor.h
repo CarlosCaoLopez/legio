@@ -39,7 +39,7 @@ typedef struct { uint32_t geo; int32_t clip, pint, masc; float rgb[3], alfa; uin
 typedef struct { pdf_obj *grupo; Mat m; float fondo[3]; float *p; } Mascara;   // p: w*h, calculada al preparar
 
 typedef struct {
-    int w, h, nivel; size_t trabajo; const Celda *celda;   // celda: la que se está interpretando, si el mosaico no deja huecos
+    int w, h, nivel; size_t trabajo, cobs; const Celda *celda;   // cobs: bytes en coberturas de puntos; celda: la que se está interpretando, si el mosaico no deja huecos
     VEC(Dib) d; VEC(Geo) g; VEC(Recorte) c; VEC(Pintura) p; VEC(Mascara) m;
     Geo *ajenas[65]; int najenas;                         // las geometrías que sacó cada hilo, donde las dejó (por_trozos)
 } Lista;
