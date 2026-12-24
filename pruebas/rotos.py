@@ -113,6 +113,10 @@ caso('imagen', 'tabla-fija', con_imagen(D8, z(cru, 6, zlib.Z_FIXED)), 1)
 caso('imagen', 'solo-huffman', con_imagen(D8, z(cru, 6, zlib.Z_HUFFMAN_ONLY)), 1)
 falso = np.frombuffer((z(cru)[2:90000] * 60)[:len(cru)], np.uint8).reshape(im.shape)      # lo descomprimido está lleno de comienzos de bloque
 caso('imagen', 'comienzos-falsos', con_imagen(D8, z(falso.tobytes(), 0)), 1, verdad=lambda: caja(falso))
+def reducida(nombre, im, lx, ly):         # pocas casillas y muchos píxeles en cada una; se mira solo donde está la imagen
+    h, w, c = im.shape; q = lambda n, l: np.clip(np.minimum(np.arange(1, n + 1) * l / n, np.arange(l)[:, None] + 1) - np.maximum(np.arange(n) * l / n, np.arange(l)[:, None]), 0, None)
+    r = np.full((LADO, LADO, 3), 255.); r[20:20 + ly, 20:20 + lx] = np.einsum('ay,yxc,bx->abc', q(h, ly), im.astype(float), q(w, lx), optimize=True)
+    caso('imagen', nombre, con_imagen(f'/Width {w}/Height {h}/BitsPerComponent 8/ColorSpace/Device{"RGB" if c == 3 else "Gray"}' + parms(15, c, w), z(filtra(im, [0, 1, 2, 3, 4])), f'{lx} 0 0 {ly} 20 {380 - ly} cm'), 1, verdad=lambda: r, zona=(20, 20 + ly, 20, 20 + lx))
 def filtra(im, fs, paso=None):            # las filas de un PNG con los filtros `fs`, que se repiten; paso: bytes a la izquierda, si no son los del píxel
     h = im.shape[0]; x = im.reshape(h, -1).astype(int); k = paso or im.shape[2]; b = np.vstack([x[:1] * 0, x[:-1]]); a, c = (np.hstack([v[:, :k] * 0, v[:, :-k]]) for v in (x, b)); p = a + b - c; pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
     q = [x * 0, a, b, (a + b) // 2, np.where((pa <= pb) & (pa <= pc), a, np.where(pb <= pc, b, c))]; return b''.join(bytes([f]) + ((x[i] - q[f][i]) & 255).astype(np.uint8).tobytes() for i, f in zip(range(h), itertools.cycle(fs)))
@@ -127,6 +131,7 @@ pred('filas-de-azar', filtra(falso, azarosos), parms(), 1, v=lambda: caja(falso)
 D1 = D8.replace('RGB', 'Gray'); pred('filas-gris', filtra(gr, azarosos), parms(c=1), 1, D1, lambda: caja(gr.repeat(3, 2)))
 pred('filas-en-lista', fil, '/DecodeParms[<</Predictor 15/Colors 3/Columns 1300/BitsPerComponent 8>>]', 1)
 pred('filas-de-mas', fil + b'\x09' * 3000, parms(), 1)
+tira = np.random.default_rng(5).integers(180, 256, (40, 70001, 3)).astype(np.uint8); reducida('muy-reducida', im, 9, 7); reducida('tira-color', tira, 7, 3); reducida('tira-gris', tira[:, :, :1], 1, 3); reducida('tira-blanca', tira * 0 + 255, 2, 3)
 pred('tiff', (im - np.hstack([im[:, :1] * 0, im[:, :-1]])).tobytes(), parms(2), 1)
 pred('predictor-uno', cru, parms(1, 1, 7), 1)
 pred('parametros-nulos', cru, '/DecodeParms[null]', 1)
@@ -406,7 +411,7 @@ with tempfile.TemporaryDirectory() as t:
         if d1 > (0 if 'exacta' in k else k.get('cerca', k.get('tope', 1.5))): q.append('cambia sin la ruta')
         d2 = d3 = None
         if 'verdad' in k:                    # como mucho medio nivel; donde manda el suavizado de los recortes, no peor que MuPDF a este tamaño
-            ve = [k['verdad']()]; d3 = dif(x, ve)
+            ve = [k['verdad']()]; a, b, c, d = k.get('zona', (0, LADO, 0, LADO)); d3 = dif([v[a:b, c:d] for v in x], [v[a:b, c:d] for v in ve]) if x[0] is not None else float('inf')
             if ruta == 'recortes': d2 = dif(dibuja(f, t + '/z', pg, MOTOR_RESERVA='1')[0], ve)
             if d3 > max(.5, (d2 or 0) * 1.02): q.append('no es lo que sale de la cuenta')
         elif 'igual' in k: open(t + '/i.pdf', 'wb').write(k['igual']); d2 = dif(x, fino(t + '/i.pdf', t + '/z', pg, MOTOR_RESERVA='1')); q += ['no es igual que el equivalente'] if d2 > 1.5 else []

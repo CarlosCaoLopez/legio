@@ -2,6 +2,7 @@
   Filtro de caja que se suma según sale de inflar, a trozos y desde varios hilos.
 
   `suma_ok`      Hasta 60.000 bytes seguidos en un `uint32_t` no desbordan, y la suma cabe exacta en un `float` (≤ 2^24).
+  `suma16_ok`    Y hasta 256 caben en 16 bits: es lo que se acumula antes de pasarlo a 32.
   `reparto_ok`   Un píxel de origen que no es mayor que uno de destino cae en su columna y, como mucho, en la siguiente; los dos pesos
                  son lo que pisa de cada una y entre los dos suman su ancho: no se pierde ni se inventa luz.
   `trozos_ok`    Da igual cómo se parta la imagen, en qué orden lleguen los trozos y qué hilo sume cada uno.
@@ -37,6 +38,25 @@ theorem suma_ok (bs : List UInt8) (h : bs.length ≤ 60000) : (acumula bs 0).toN
   have hc := suma_cota bs
   refine ⟨?_, by omega⟩
   have := acumula_ok bs 0 (by simp; omega)
+  simpa using this
+
+def acumula16 (bs : List UInt8) (a : UInt16) : UInt16 := bs.foldl (fun a b => a + b.toUInt16) a
+
+/-- Las casillas de 16 bits de `suma_rgb`: 256 vueltas como mucho antes de vaciarlas. -/
+theorem suma16_ok (bs : List UInt8) (h : bs.length ≤ 256) : (acumula16 bs 0).toNat = suma bs := by
+  have g : ∀ (l : List UInt8) (a : UInt16), a.toNat + suma l < 2 ^ 16 → (acumula16 l a).toNat = a.toNat + suma l := by
+    intro l; induction l with
+    | nil => intro a _; simp [acumula16, suma]
+    | cons b l ih =>
+      intro a h
+      have e : suma (b :: l) = b.toNat + suma l := by simp [suma]
+      have hs : (a + b.toUInt16).toNat = a.toNat + b.toNat := by
+        rw [UInt16.toNat_add, UInt8.toNat_toUInt16]; exact Nat.mod_eq_of_lt (by omega)
+      have := ih (a + b.toUInt16) (by omega)
+      simp only [acumula16, List.foldl_cons] at *
+      omega
+  have hc := suma_cota bs
+  have := g bs 0 (by simp; omega)
   simpa using this
 
 /-- Lo que se pisan `[a, b)` y `[c, d)`. -/
@@ -86,6 +106,7 @@ theorem trozos_ok (imagen : List (Int × Int)) (hilos : List (List (List (Int ×
 end Caja
 
 #print axioms Caja.suma_ok
+#print axioms Caja.suma16_ok
 #print axioms Caja.reparto_ok
 #print axioms Caja.reparto_nadie
 #print axioms Caja.trozos_ok

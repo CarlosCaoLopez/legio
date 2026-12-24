@@ -98,7 +98,7 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 
 | Prueba | Mejor hoy | Suelo de hoy | Presupuesto | Objetivo | Aquí, Ryzen (mín. / mediana) |
 |---|---|---|---|---|---|
-| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2275 / 2286; con predictor, sin medir |
+| gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2275 / 2286; con predictor, 2154 / 2235 y otro día 2641 / 2676 |
 | enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 739 / 774, sin GPU |
 | helipuerto | 352 | 255 | 150-240 | **220** | 416 / 423 |
 | abismo | 339 | 253 | 135-210 | **190** | 637 / 642; girado, 673 / 691 |

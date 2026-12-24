@@ -9,7 +9,7 @@
 
 #define FALLA(t) falla(&M->M, t)
 typedef struct { int d; float a, b; int hasta; } Peso;    // columna de destino, peso en ella y en la siguiente; hasta: primer píxel que ya no cae entero en la misma
-// Suma n bytes por color, de 24 en 24 (múltiplo de 1 y de 3) con casillas de 16 bits: 256 vueltas de 255 como mucho caben.
+// Suma n bytes por color, de 24 en 24 (múltiplo de 1 y de 3) con casillas de 16 bits: 256 vueltas de 255 como mucho caben (Caja.suma16_ok).
 EN_LINEA void suma_rgb(const uint8_t *b, size_t n, int nc, uint32_t ac[3]) {
     while (n >= 24) {
         uint16_t t[24] = {0}; const size_t v = n / 24 < 256 ? n / 24 : 256;
