@@ -93,6 +93,11 @@ static void eje(Malla *M, Pt a, Pt b, double l, int fuera) {
         if (tx <= ty) { x += sx; tx = (x + (dx > 0) - a.x) * ix; } else { y += sy; ty = (y + (dy > 0) - a.y) * iy; }
     }
 }
+// Un lado que va justo por la raya entre dos píxeles pinta mitad y mitad: un dibujo en cuadrícula puede tener muchos en la misma, y el error se sumaría.
+EN_LINEA int en_raya(double a, double b) { return fabs(a - b) < 1e-6 && fabs(a - rint(a)) < 1e-6; }
+static void raya(Malla *M, Pt a, Pt b, double l, int vertical) {
+    for (int k = -1; k <= 1; k += 2) { Pt p = a, q = b; if (vertical) p.x = q.x = rint(a.x) + k * 0.5; else p.y = q.y = rint(a.y) + k * 0.5; eje(M, p, q, l / 2, 1); }
+}
 int hebra_pon(Malla *M, const Pt *q, size_t n, const Metrica *k) {
     double x0 = q[0].x, x1 = x0, y0 = q[0].y, y1 = y0, s = 0;
     for (size_t i = 0; i < n; i++) { x0 = dmin(x0, q[i].x); x1 = dmax(x1, q[i].x); y0 = dmin(y0, q[i].y); y1 = dmax(y1, q[i].y); s += q[i].x + q[i].y; }
@@ -101,7 +106,8 @@ int hebra_pon(Malla *M, const Pt *q, size_t n, const Metrica *k) {
     M->lados += n; const int fuera = x0 < 0 || y0 < 0 || x1 >= M->w || y1 >= M->h;
     for (size_t i = 0; i < n; i++) {
         const Pt a = q[i], b = q[i + 1 < n ? i + 1 : 0]; const double dx = b.x - a.x, dy = b.y - a.y, l2 = k->a * dx * dx + k->b * dx * dy + k->c * dy * dy;
-        if (l2 > 0) eje(M, a, b, sqrt(l2), fuera);
+        if (!(l2 > 0)) continue;
+        if (RARO(en_raya(a.x, b.x) || en_raya(a.y, b.y))) raya(M, a, b, sqrt(l2), en_raya(a.x, b.x)); else eje(M, a, b, sqrt(l2), fuera);
     }
     return 1;
 }
