@@ -104,10 +104,10 @@ static pdf_obj *baja(fz_context *ctx, pdf_document *doc, int k) {
     }
     return NULL;
 }
-static int propio(Documento *d, int n, int lado, Imagen *im, uint32_t sin) {
+static int propio(Documento *d, int n, int lado, Imagen *im, int otra) {                           // otra: segunda vez, sin suponer nada al leer
     fz_context *ctx = d->ctx; Motor *M = calloc(1, sizeof *M); int bien = 0; const double t0 = ahora_s();
     if (!M || !d->pdf || getenv("MOTOR_RESERVA")) { free(M); return 0; }
-    M->M.tope = (size_t)14 << 30; M->M.lanza = lanza; M->M.quien = ctx; M->ctx = ctx; M->doc = d->pdf; M->fich = d->f; M->nfich = d->nf; M->rutas = (int)(rutas_activas() & ~sin); int repite = 0;
+    M->M.tope = (size_t)14 << 30; M->M.lanza = lanza; M->M.quien = ctx; M->ctx = ctx; M->doc = d->pdf; M->fich = d->f; M->nfich = d->nf; M->rutas = (int)rutas_activas(); int repite = 0;
     if (!d->fijo && (d->fijo = calloc(1, sizeof *d->fijo))) *d->fijo = *M;
     M->fijo = d->fijo;
     fz_var(bien);
@@ -134,7 +134,7 @@ static int propio(Documento *d, int n, int lado, Imagen *im, uint32_t sin) {
         }
         pdf_obj *res = her[3];
         Lista L = {.w = W, .h = H};
-        M->vuelo = vuelo_prepara(M, m, W, H); M->cuece = 1;
+        M->vuelo = otra ? NULL : vuelo_prepara(M, m, W, H); M->res = res; M->cuece = 1;
         const Lexico *lx = contenido_de(M, pdf_dict_get(ctx, pag, PDF_NAME(Contents))); M->cuece = 0;
         const double t1 = ahora_s();
         interpreta(M, &L, lx, res, m, NULL, -1);
@@ -147,10 +147,10 @@ static int propio(Documento *d, int n, int lado, Imagen *im, uint32_t sin) {
         bien = 1;
     }
     fz_always(ctx) { repite = M->desdice; motor_suelta(M); }
-    fz_catch(ctx) { cronica("página %d a la reserva: %s", n, fz_caught_message(ctx)); fz_ignore_error(ctx); bien = 0; }
+    fz_catch(ctx) { cronica(repite && !otra ? "página %d, otra vez sin la ruta vuelo: %s" : "página %d a la reserva: %s", n, fz_caught_message(ctx)); fz_ignore_error(ctx); bien = 0; }
     if (d->fijo && (!bien || d->fijo->M.total > (size_t)256 << 20 || d->fijo->fuentes.n > 64)) { motor_suelta(d->fijo); free(d->fijo); d->fijo = NULL; }   // a medias, o demasiado
     free(M);
-    return !bien && repite && !sin ? propio(d, n, lado, im, R_VUELO) : bien;
+    return !bien && repite && !otra ? propio(d, n, lado, im, 1) : bien;
 }
 int documento_pagina(Documento *d, int n, int lado, Imagen *im, char *err, int nerr) {
     fz_context *ctx = d->ctx; fz_page *p = NULL; int bien = 0;

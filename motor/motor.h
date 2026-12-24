@@ -47,6 +47,7 @@ EN_LINEA Geo *geo_de(const Lista *L, const Dib *d) { return (d->lista ? L->ajena
 
 typedef struct Fuente Fuente;
 typedef struct Funcion Funcion;
+int letras_de(const Fuente *F, const Letra *t, double cuerpo, Mat *tm, const Mat *m, const uint8_t *b, size_t n, int w, int h, Mota *o);   // una cadena que cabe en 2x2 píxeles: 1 si lo es (o->w = 0 si no pinta nada) y avanza tm; 0 si no; -1 si falta algún glifo
 typedef struct Motor { Memoria M; fz_context *ctx; pdf_document *doc; const uint8_t *fich; size_t nfich; int prof;
     VEC(fz_buffer *) bufs; VEC(pdf_obj *) objs; VEC(Fuente *) fuentes;
     VEC(struct Leido { int num; Lexico l; uint8_t *suelta; int64_t ns; }) leidos;
@@ -56,7 +57,7 @@ typedef struct Motor { Memoria M; fz_context *ctx; pdf_document *doc; const uint
     VEC(struct Coste { int num; double c; }) costes;
     VEC(struct FunG { int num; Funcion *f; }) funs;
     struct Motor *fijo;                                   // lo que sirve para otras páginas del documento (los formularios ya leídos), o NULL
-    struct Vuelo *vuelo; int cuece, desdice;              // vuelo: con qué se cocina el contenido de la página, o NULL; cuece: ahora, al leer; desdice: lo supuesto no era, hay que repetir sin ello
+    struct Vuelo *vuelo; int cuece, desdice; pdf_obj *res;             // vuelo: con qué se cocina el contenido de la página, o NULL; cuece: ahora, al leer; desdice: lo supuesto no era, hay que repetir sin ello
     double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
 enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_CORRIDO = 256, R_TINTA = 512, R_VUELO = 1024, R_TODAS = 2047 };
 
@@ -85,17 +86,24 @@ void ruta_puntos(Motor *M, Lista *L, Geo *g);             // G_PUNTOS -> G_COB
 void ruta_recortes(Motor *M, Lista *L);                   // cadenas largas de recortes -> una sola capa
 int ruta_agujas(Motor *M, const Geo *g, int w, int h, float *cob, int x0, int y0, int cw, int ch);
 // Ruta tinta. La rejilla de un hilo: diferencias de cobertura por fila, w + 2 columnas, en unidades de 2^-32 y módulo 2^64.
-typedef struct Plano { uint64_t *d; uint8_t *viva; int w, h, mal; size_t n; } Plano;   // viva: filas ya puestas a cero; n: piezas
+typedef struct Plano { uint64_t *d; uint8_t *viva; int w, h, mal; size_t n; Malla *ma; } Plano;   // viva: filas ya puestas a cero; n: piezas; ma: si no es NULL, los cerrados van ahí sin grosor (ruta vuelo)
 int tinta_cabe(const Lista *L, size_t subs);
 void tinta_empieza(Memoria *m, Plano *P, int w, int h);
 void tinta_pieza(Plano *P, const Pt *q, int n);            // un polígono convexo
 void tinta_marco(Plano *P, const double R[4], double hx, double hy);   // el trazo de un rectángulo recto
 int tinta_cerrado(Plano *P, const Pt *q, size_t n, Mat m, Mat inv, double hw);   // el trazo de cada lado; 0 si ninguno mide nada
-int tinta_acaba(Memoria *m, const Plano *p, int n, int w, int h, Geo *g);   // -> G_COB. 0: nada que dibujar; -1: no se puede fiar
+int tinta_acaba(Memoria *m, const Plano *p, int n, const Malla *const *ma, int nma, double grosor, int w, int h, Geo *g);   // ma: mallas que sumar, con el grosor en píxeles
+     // -> G_COB. 0: nada que dibujar; -1: no se puede fiar
 // Ruta vuelo
 typedef struct Vuelo Vuelo;
 int mota_de(const uint8_t *c, size_t nc, const Pt *p, int w, int h, Mota *o);   // el path ya en píxeles; 0 si no es una mota. No pone el color
+typedef struct { double a, b, c; } Metrica;                // el largo de (dx, dy) en el espacio del usuario, por la escala: sqrt(a dx^2 + b dx dy + c dy^2)
+int hebra_metrica(Mat m, Metrica *k);                     // 0 si la matriz estira demasiado hacia un lado
+int hebra_pon(Malla *M, const Pt *q, size_t n, const Metrica *k);   // la vuelta cerrada; 0, y no toca nada, si no mide nada o no se puede
+int hebra_grosor(Mat m, double w);                        // ¿tan fino que da igual repartir su tinta por el eje?
+Malla malla_nueva(int w, int h, void *(*pide)(void *, size_t), void *de);
 Vuelo *vuelo_prepara(Motor *M, Mat m, int w, int h);      // NULL si no conviene
+void vuelo_fuente(Vuelo *V, const char *nom, const Fuente *f);
 int vuelo_mira(Vuelo *V, const uint8_t *t, size_t n);     // el principio del contenido: con qué matriz empezarán los trozos. 0: no conviene
 Cocina vuelo_cocina(Vuelo *V);
 int vuelo_vale(const Vuelo *V, const Lista *L, Mat m, const double *v);   // ¿se cocinó con esta matriz (v) y para esta lista?

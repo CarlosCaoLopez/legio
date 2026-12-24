@@ -75,11 +75,11 @@ EN_LINEA int cual(uint32_t k) { const uint32_t i = SITIO_OP(k); return k && OPS[
 // casi nunca se copia al crecer, los fallos de página son de 2 MB y se suelta todo en unas pocas llamadas (medidas/corrido.md).
 enum { LOSA = 16 << 20, LOSA_AL = 2 << 20 };
 typedef struct Losa { uint8_t *p; size_t n; } Losa;       // lo pedido a mmap
-typedef struct Vivero { Losa *v; int n, c; struct { uint8_t *libre, *fin; } k[4]; } Vivero;
+typedef struct Vivero { Losa *v; int n, c; struct { uint8_t *libre, *fin; } k[5]; } Vivero;
 static void *crece(Vivero *V, int cual_, void *v, size_t usado, size_t *cab, size_t mas, size_t tam) {
     if (!V) { const size_t c = *cab * 2 + mas + 1024; void *p = realloc(v, c * tam); if (p) *cab = c; return p; }
     uint8_t *p = (uint8_t *)(((uintptr_t)V->k[cual_].libre + 63) & ~(uintptr_t)63), *fin = V->k[cual_].fin;
-    if (v || !p || p >= fin || (size_t)(fin - p) < mas * tam) {
+    if (v || !V->k[cual_].libre || p >= fin || (size_t)(fin - p) < mas * tam) {
         size_t n = (usado * 2 + mas) * tam; if (n < LOSA) n = LOSA; n = ((n + LOSA_AL - 1) & ~(size_t)(LOSA_AL - 1)) + LOSA_AL;
         if (V->n == V->c) { const int c = V->c * 2 + 16; void *q = realloc(V->v, (size_t)c * sizeof(Losa)); if (!q) return NULL; V->v = q; V->c = c; }
         uint8_t *m = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); if (m == MAP_FAILED) return NULL;
@@ -98,6 +98,10 @@ static void apunta(const Tramo *r) {                      // hasta dónde llega 
 static void suelta_losa(void *v, int i, int hilo) { const Losa *l = (Losa *)v + i; (void)hilo; madvise(l->p, l->n, MADV_DONTNEED); munmap(l->p, l->n); }
 #define SITIO(k, v, n, c, mas, tam) ((n) + (mas) <= (c) || ((p_ = crece(r->viv, k, (v), (n), &(c), (mas), (tam))) ? ((v) = p_, 1) : 0))
 
+void *sitio_losa(void *viv, size_t n) {                   // una losa nunca se vuelve a usar: lo que sale de mmap ya es cero
+    Vivero *V = viv; size_t cab = 0; n = (n + 63) & ~(size_t)63; uint8_t *p = crece(V, 4, NULL, 0, &cab, n, 1); if (p) V->k[4].libre = p + n;
+    return p;
+}
 Mota *sitio_mota(Tramo *r) { void *p_; return SITIO(3, r->mo, r->nmo, r->cmo, 1, sizeof(Mota)) ? &r->mo[r->nmo] : NULL; }
 
 // ---- el índice: dónde empieza y acaba cada palabra
@@ -314,7 +318,7 @@ static int recibe_(Corriente *o, Lector *l, uint64_t pos, const uint8_t *b, size
     if (!l->n || l->s[l->n - 1].fin != pos) {
         if (!cierra_segmento(l)) return 0;
         if (l->n == l->c) { const int c = l->c * 2 + 16; void *p = realloc(l->s, (size_t)c * sizeof(Segmento)); if (!p) return 0; l->s = p; l->c = c; }
-        l->s[l->n++] = (Segmento){.pos = pos, .fin = pos}; l->espera = 1; l->leido = 0; l->nuevo = 2;
+        l->s[l->n++] = (Segmento){.pos = pos, .fin = pos}; l->espera = 1; l->leido = 0; l->nuevo = pos ? 2 : 3;
     }
     Segmento *s = &l->s[l->n - 1];
     if (l->nb + n + 64 > l->cb) { const size_t c = (l->nb + n) * 2 + 4096; void *p = realloc(l->buf, c); if (!p) return 0; l->buf = p; l->cb = c; }
