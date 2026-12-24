@@ -6,10 +6,15 @@
 #include "orden.h"
 #include "inflar.h"
 #include "../gen/cose.h"
+#include "../gen/hojas.h"
 #include <sys/mman.h>
+#if defined(__SSE2__) && !defined(SIN_SSE)
+#include <emmintrin.h>
+#endif
 
 size_t ORDEN_TROZO = 1u << 20;
 static const double DIEZ[] = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19};
+static const uint32_t CIEN[] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000};
 
 EN_LINEA const uint8_t *numero(const uint8_t *p, const uint8_t *fin, double *v) {
     int neg = 0, dec = 0, cif = 0; uint64_t m = 0;
@@ -41,27 +46,31 @@ const uint8_t *lee_numero(const uint8_t *p, const uint8_t *fin, double *v) { ret
 #define K1(a) (uint32_t)(a)
 #define K2(a, b) ((uint32_t)(a) | (uint32_t)(b) << 8)
 #define K3(a, b, c) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16)
-static int cual(uint32_t k) {
-    switch (k) {
-    case K1('m'): return O_m; case K1('l'): return O_l; case K1('c'): return O_c; case K1('v'): return O_v; case K1('y'): return O_y;
-    case K1('h'): return O_h; case K2('r', 'e'): return O_re; case K1('W'): return O_W; case K2('W', '*'): return O_Wx; case K1('n'): return O_n;
-    case K1('f'): case K1('F'): return O_f; case K2('f', '*'): return O_fx; case K1('S'): return O_S; case K1('s'): return O_s;
-    case K1('B'): return O_B; case K2('B', '*'): return O_Bx; case K1('b'): return O_b; case K2('b', '*'): return O_bx;
-    case K1('q'): return O_q; case K1('Q'): return O_Q; case K2('c', 'm'): return O_cm; case K1('w'): return O_w; case K1('J'): return O_J;
-    case K1('j'): return O_j; case K1('M'): return O_M; case K1('d'): return O_d; case K1('i'): return O_i; case K2('r', 'i'): return O_ri;
-    case K2('g', 's'): return O_gs; case K1('g'): return O_g; case K1('G'): return O_G; case K2('r', 'g'): return O_rg; case K2('R', 'G'): return O_RG;
-    case K1('k'): return O_k; case K1('K'): return O_K; case K2('c', 's'): return O_cs; case K2('C', 'S'): return O_CS;
-    case K2('s', 'c'): return O_sc; case K2('S', 'C'): return O_SC; case K3('s', 'c', 'n'): return O_scn; case K3('S', 'C', 'N'): return O_SCN;
-    case K2('s', 'h'): return O_sh; case K2('D', 'o'): return O_Do; case K2('B', 'T'): return O_BT; case K2('E', 'T'): return O_ET;
-    case K2('T', 'd'): return O_Td; case K2('T', 'D'): return O_TD; case K2('T', 'm'): return O_Tm; case K2('T', '*'): return O_Tx;
-    case K2('T', 'j'): return O_Tj; case K2('T', 'J'): return O_TJ; case K1('\''): return O_Tq; case K1('"'): return O_Tqq;
-    case K2('T', 'f'): return O_Tf; case K2('T', 'c'): return O_Tc; case K2('T', 'w'): return O_Tw; case K2('T', 'z'): return O_Tz;
-    case K2('T', 'L'): return O_TL; case K2('T', 'r'): return O_Tr; case K2('T', 's'): return O_Ts;
-    case K3('B', 'M', 'C'): return O_BMC; case K3('B', 'D', 'C'): return O_BDC; case K3('E', 'M', 'C'): return O_EMC;
-    case K2('M', 'P'): return O_MP; case K2('D', 'P'): return O_DP;
-    }
-    return O_OTRO;
-}
+// Una sola lectura y una comparación por operador: con un `switch`, cada letra distinta es un salto difícil de adivinar. El multiplicador se buscó
+// para que no choquen dos; si al añadir uno chocaran, el fichero no compila.
+#define SITIO_OP(k) ((uint32_t)((k) * UINT32_C(0x1e428f67)) >> 24)
+#define OP(k, op) [SITIO_OP(k)] = {k, op}
+#pragma GCC diagnostic push
+#ifdef __clang__
+#pragma GCC diagnostic error "-Winitializer-overrides"
+#else
+#pragma GCC diagnostic error "-Woverride-init"
+#endif
+static const struct { uint32_t k, op; } OPS[256] = {
+    OP(K1('m'), O_m), OP(K1('l'), O_l), OP(K1('c'), O_c), OP(K1('v'), O_v), OP(K1('y'), O_y), OP(K1('h'), O_h), OP(K2('r', 'e'), O_re),
+    OP(K1('W'), O_W), OP(K2('W', '*'), O_Wx), OP(K1('n'), O_n), OP(K1('f'), O_f), OP(K1('F'), O_f), OP(K2('f', '*'), O_fx), OP(K1('S'), O_S),
+    OP(K1('s'), O_s), OP(K1('B'), O_B), OP(K2('B', '*'), O_Bx), OP(K1('b'), O_b), OP(K2('b', '*'), O_bx), OP(K1('q'), O_q), OP(K1('Q'), O_Q),
+    OP(K2('c', 'm'), O_cm), OP(K1('w'), O_w), OP(K1('J'), O_J), OP(K1('j'), O_j), OP(K1('M'), O_M), OP(K1('d'), O_d), OP(K1('i'), O_i),
+    OP(K2('r', 'i'), O_ri), OP(K2('g', 's'), O_gs), OP(K1('g'), O_g), OP(K1('G'), O_G), OP(K2('r', 'g'), O_rg), OP(K2('R', 'G'), O_RG),
+    OP(K1('k'), O_k), OP(K1('K'), O_K), OP(K2('c', 's'), O_cs), OP(K2('C', 'S'), O_CS), OP(K2('s', 'c'), O_sc), OP(K2('S', 'C'), O_SC),
+    OP(K3('s', 'c', 'n'), O_scn), OP(K3('S', 'C', 'N'), O_SCN), OP(K2('s', 'h'), O_sh), OP(K2('D', 'o'), O_Do), OP(K2('B', 'T'), O_BT),
+    OP(K2('E', 'T'), O_ET), OP(K2('T', 'd'), O_Td), OP(K2('T', 'D'), O_TD), OP(K2('T', 'm'), O_Tm), OP(K2('T', '*'), O_Tx), OP(K2('T', 'j'), O_Tj),
+    OP(K2('T', 'J'), O_TJ), OP(K1('\''), O_Tq), OP(K1('"'), O_Tqq), OP(K2('T', 'f'), O_Tf), OP(K2('T', 'c'), O_Tc), OP(K2('T', 'w'), O_Tw),
+    OP(K2('T', 'z'), O_Tz), OP(K2('T', 'L'), O_TL), OP(K2('T', 'r'), O_Tr), OP(K2('T', 's'), O_Ts), OP(K3('B', 'M', 'C'), O_BMC),
+    OP(K3('B', 'D', 'C'), O_BDC), OP(K3('E', 'M', 'C'), O_EMC), OP(K2('M', 'P'), O_MP), OP(K2('D', 'P'), O_DP),
+};
+#pragma GCC diagnostic pop
+EN_LINEA int cual(uint32_t k) { const uint32_t i = SITIO_OP(k); return k && OPS[i].k == k ? (int)OPS[i].op : O_OTRO; }
 // Los vectores de un tramo salen de malloc o, si se lee según se infla, de losas del hilo: el tramo abierto tiene todo lo que queda de la suya, así que
 // casi nunca se copia al crecer, los fallos de página son de 2 MB y se suelta todo en unas pocas llamadas (medidas/corrido.md).
 enum { LOSA = 16 << 20, LOSA_AL = 2 << 20 };
@@ -89,15 +98,102 @@ static void apunta(const Tramo *r) {                      // hasta dónde llega 
 static void suelta_losa(void *v, int i, int hilo) { const Losa *l = (Losa *)v + i; (void)hilo; madvise(l->p, l->n, MADV_DONTNEED); munmap(l->p, l->n); }
 #define SITIO(k, v, n, c, mas, tam) ((n) + (mas) <= (c) || ((p_ = crece(r->viv, k, (v), (n), &(c), (mas), (tam))) ? ((v) = p_, 1) : 0))
 
+// ---- el índice: dónde empieza y acaba cada palabra
+// Buscar el final de un número byte a byte es un salto por byte y una cadena de esperas. Aquí se marcan los blancos de 64 bytes a la vez y se apuntan los
+// sitios donde empieza y acaba cada palabra; después, cada una se lee sin esperar a la anterior.
+enum { VENTANA = 4096 };
+#ifdef SIN_INDICE                                         // para pruebas/lectura.c, que compara los dos caminos
+enum { CON_INDICE = 0 };
+#else
+enum { CON_INDICE = 1 };
+#endif
+typedef struct { const uint8_t *w, *fin, *cola; int n; uint16_t t[VENTANA + 16]; } Indice;   // t: principio, final, principio, final…; cola: la palabra que no acaba dentro, o fin
+typedef uint8_t V16 __attribute__((vector_size(16)));
+EN_LINEA uint64_t blancos64(const uint8_t *p) {           // un bit por byte, lo mismo que es_blanco()
+    uint64_t r = 0;
+    for (int i = 0; i < 4; i++) {
+        V16 v; memcpy(&v, p + 16 * i, 16);
+        const V16 u = v - 9, m = (V16)((v & 0xdf) == 0) | ((V16)(u <= 4) & (V16)(u != 2));   // NUL y espacio; 9 a 13 menos el 11
+#if defined(__SSE2__) && !defined(SIN_SSE)
+        r |= (uint64_t)(uint32_t)_mm_movemask_epi8((__m128i)m) << (16 * i);
+#else
+        uint64_t a[2]; memcpy(a, &m, 16); r |= (junta_bits(a[0]) | junta_bits(a[1]) << 8) << (16 * i);
+#endif
+    }
+    return r;
+}
+static void indexa(Indice *x, const uint8_t *p, size_t n) {   // n, múltiplo de 64 y no más de VENTANA; delante de p se supone un blanco
+    int k = 0; uint64_t antes = 1; x->w = p; x->fin = p + n;
+    for (size_t i = 0; i < n; i += 64) {
+        const uint64_t b = blancos64(p + i); uint64_t c = b ^ (b << 1 | antes); antes = b >> 63;
+        const int hay = __builtin_popcountll(c); uint16_t *t = x->t + k;
+        for (int j = 0; j < hay; j += 4) for (int q = 0; q < 4; q++) { t[j + q] = (uint16_t)(i + (size_t)(c ? __builtin_ctzll(c) : 0)); c &= c - 1; }   // de cuatro en cuatro: menos saltos
+        k += hay;
+    }
+    x->n = k & ~1; x->cola = k & 1 ? p + x->t[k - 1] : x->fin;
+}
+EN_LINEA uint64_t ocho_de(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
+// El número que ocupa justo [s, e): 0 a 7 cifras, y quizá un punto y otras 0 a 7. Lo demás, 0: lo dirá numero(). Mismo entero y misma división que allí.
+// Se leen hasta 8 bytes más allá de `e`. Correr las cifras y rellenar con ceros vale lo mismo: Hojas.primeros_ok.
+EN_LINEA int numero_justo(const uint8_t *s, const uint8_t *e, double *v) {
+    const int neg = *s == '-'; s += neg | (*s == '+');
+    const uint64_t a = ocho_de(s), na = no_digito(a); if (RARO(!na)) return 0;
+    const int64_t li = __builtin_ctzll(na) >> 3, nd = e - s - li - 1;       // nd = -1: sin punto
+    if (RARO(nd > 7 || (nd >= 0 && s[li] != '.') || li + (nd > 0 ? nd : 0) == 0 || nd < -1)) return 0;
+    const int nf = nd > 0 ? (int)nd : 0; const uint64_t b = ocho_de(s + li + 1);
+    if (RARO(no_digito(b) << (56 - 8 * nf) << 8)) return 0;
+    const uint64_t m = ocho_digitos(a << (56 - 8 * li) << 8) * CIEN[nf] + ocho_digitos(b << (56 - 8 * nf) << 8);
+    const double d = (double)m / DIEZ[nf]; *v = neg ? -d : d; return 1;
+}
+
 static const char NO_CONOCE[] = "operador que no conoce";
+// Se acaba de apuntar una S. Si es x y m x y l S, sin nada más en el path, es un punto: va a su racha. 0 si no hay memoria.
+EN_LINEA int punto_visto(Tramo *r, size_t *base) {
+    void *p_; if (r->no < 3 || r->nn < 4) return 1;
+    Orden *o = r->o + r->no - 3; const double *v = r->num + r->nn - 4;
+    if (!(o[0].op == O_m && o[1].op == O_l && o[0].n == 2 && o[1].n == 2 && !o[2].n && v[0] == v[2] && v[1] == v[3]
+        && (double)(float)v[0] == v[0] && (double)(float)v[1] == v[1])) return 1;
+    const int prev = r->no > 3 ? o[-1].op : O_NADA; if (!(prev == O_PUNTOS || prev == O_NADA || prev >= O_n)) return 1;
+    if (RARO(!SITIO(2, r->pt, r->np, r->cp, 2, 4))) return 0;
+    r->pt[r->np++] = (float)v[0]; r->pt[r->np++] = (float)v[1];
+    r->nn -= 4; *base = r->nn; r->no -= 3;
+    if (prev == O_PUNTOS && r->o[r->no - 1].n < ORDEN_MAX) r->o[r->no - 1].n++;
+    else r->o[r->no++] = (Orden){O_PUNTOS, 0, 1};
+    return 1;
+}
 // Lee desde `ini` hasta el primer final de operador que esté en `hasta` o más allá. Con `sigue`, lo que hay es el principio de algo que aún está
 // saliendo: añade a lo que ya tenía `r` las órdenes que acaban antes del final (una palabra pegada al final puede no estar entera) y no toca lo demás.
 EN_LINEA void lee_tramo(const uint8_t *t, size_t n, size_t ini, size_t hasta, Tramo *r, const int sigue) {
     const uint8_t *p = t + ini, *fin = t + n, *lim = t + hasta, *arg = NULL; void *p_;
     if (!sigue) { r->ini = ini; r->no = r->nn = r->np = 0; r->sabe = 0; }
     r->mal = r->coment = 0; r->porque = NULL;
-    size_t base = r->nn; int txt = 0, nivel = 0, sabe = r->sabe; const uint8_t *hecho = p;   // base: dónde empiezan en num los operandos de esta orden
+    size_t base = r->nn; int txt = 0, nivel = 0, sabe = r->sabe; const uint8_t *hecho = p; int k_ = 0;   // base: dónde empiezan en num los operandos de esta orden
+    Indice x; x.w = x.fin = NULL; const uint8_t *const seguro = fin - t > 16 ? (lim < fin - 16 ? lim : fin - 16) : t;   // hasta aquí se puede leer de 8 en 8
     for (;;) {
+        // Lo corriente, números y operadores entre blancos, por el índice. En cuanto algo no es eso, el camino de abajo lee esa palabra y se vuelve aquí.
+        if (CON_INDICE && !txt && !nivel) {
+            if (p >= x.fin && seguro - p >= 64) { const size_t m = (size_t)(seguro - p) & ~(size_t)63; indexa(&x, p, m < VENTANA ? m : VENTANA); k_ = 0; }
+            if (p < x.fin) {
+                while (k_ < x.n && x.w + x.t[k_ + 1] <= p) k_ += 2;
+                if (RARO(!SITIO(1, r->num, r->nn, r->cn, VENTANA / 2 + 8, 8) || !SITIO(0, r->o, r->no, r->co, VENTANA / 2 + 1, sizeof(Orden)))) goto mal;
+                const uint8_t *const p0 = p; int k = k_, k0 = k; double *num = r->num; Orden *o = r->o; size_t nn = r->nn, no = r->no;
+                if (k < x.n && x.w + x.t[k] >= p) {
+                    for (; k < x.n; k += 2) {
+                        const uint8_t *s = x.w + x.t[k], *e = x.w + x.t[k + 1];
+                        if (*s < 'A') { if (RARO(!numero_justo(s, e, &num[nn]))) break; nn++; continue; }
+                        const size_t m = (size_t)(e - s); if (RARO(m > 3)) break;
+                        uint32_t c4; memcpy(&c4, s, 4); const int op = cual(c4 & (UINT32_C(0xffffff) >> (24 - 8 * m)));
+                        if (RARO(op == O_OTRO || nn - base > ORDEN_MAX)) break;
+                        o[no++] = (Orden){(uint8_t)op, 0, (uint32_t)(nn - base) & ORDEN_MAX}; base = nn; arg = NULL; hecho = e; k0 = k + 2;
+                        if (op == O_S && sabe) { r->nn = nn; r->no = no; if (RARO(!punto_visto(r, &base))) goto mal; nn = r->nn; no = r->no; }
+                        if (op >= O_n) sabe = 1;
+                    }
+                    r->nn = nn; r->no = no; k_ = k; if (!arg && nn > base) arg = x.w + x.t[k0];
+                    p = k < x.n ? x.w + x.t[k] : x.cola;
+                } else if (k >= x.n && x.cola >= p) p = x.cola;
+                if (p == x.cola && k_ >= x.n) { x.fin = NULL; if (p > p0) continue; }   // se acabó la ventana: otra desde aquí, salvo que no quepa ni una palabra
+            }
+        }
         while (p < fin && es_blanco(*p)) p++;
         if (p >= fin || (p >= lim && !arg)) break;
         const uint8_t c = *p;
@@ -148,20 +244,7 @@ EN_LINEA void lee_tramo(const uint8_t *t, size_t n, size_t ini, size_t hasta, Tr
         if (RARO(r->nn - base > ORDEN_MAX)) { r->porque = "demasiados operandos"; goto mal; }
         r->o[r->no++] = (Orden){(uint8_t)op, txt != 0, (uint32_t)(r->nn - base) & ORDEN_MAX};
         p = hecho = q; base = r->nn; arg = NULL; txt = 0;
-        if (op == O_S && r->no >= 3 && sabe) {            // x y m x y l S, sin nada más en el path: un punto
-            Orden *o = r->o + r->no - 3; const double *v = r->num + r->nn - 4;
-            if (o[0].op == O_m && o[1].op == O_l && o[0].n == 2 && o[1].n == 2 && !o[2].n && v[0] == v[2] && v[1] == v[3]
-                && (double)(float)v[0] == v[0] && (double)(float)v[1] == v[1]) {
-                const int prev = r->no > 3 ? o[-1].op : O_NADA;
-                if (prev == O_PUNTOS || prev == O_NADA || prev >= O_n) {
-                    if (RARO(!SITIO(2, r->pt, r->np, r->cp, 2, 4))) goto mal;
-                    r->pt[r->np++] = (float)v[0]; r->pt[r->np++] = (float)v[1];
-                    r->nn -= 4; base = r->nn; r->no -= 3;
-                    if (prev == O_PUNTOS && r->o[r->no - 1].n < ORDEN_MAX) r->o[r->no - 1].n++;
-                    else r->o[r->no++] = (Orden){O_PUNTOS, 0, 1};
-                }
-            }
-        }
+        if (op == O_S && sabe && RARO(!punto_visto(r, &base))) goto mal;
         if (op >= O_n) sabe = 1;                          // a partir de aquí se sabe que no hay un path a medias
     }
     if (sigue) { r->nn = base; r->sabe = sabe; r->fin = (size_t)(hecho - t); return; }

@@ -21,4 +21,7 @@ copiado código de ninguno.
 La ruta `tinta` parte de una idea vista en KriptaPDF y en ZigZagPdf (AGPL): sumar los trazos finos en una rejilla de cobertura en vez de guardar
 sus lados. La forma de hacerlo con enteros, una rejilla por hilo y su teorema son propios.
 
+Leer por palabras (motor/orden.c) usa una idea de simdjson (Langdale y Lemire, Apache-2.0): marcar en un entero los separadores de cada 64 bytes.
+No se ha copiado código.
+
 Los PDFs de prueba de pdf.js (Mozilla, Apache-2.0) se usan para comparar y no se redistribuyen.
