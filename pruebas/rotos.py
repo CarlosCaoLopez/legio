@@ -367,6 +367,7 @@ caso('discontinua', 'remate-redondo', rayas('[.3 9] 0', extra='1 J '), None); ca
 def cortas(pre, fin=''): return pdf(pre + ' 12 w ' + ' '.join(f'{x} {y} m {x + 9} {y + 4} l{fin and f" {x + 9} {y + 4} l"}' for x in range(15, 390, 25) for y in range(15, 390, 25)) + ' S')
 caso('discontinua', 'punto-al-empezar', cortas('1 J [0 40] 0 d'), None); caso('discontinua', 'punto-en-la-fase', cortas('1 J [5 10 0 40] 15 d'), None)
 caso('discontinua', 'fase-tras-el-punto', cortas('1 J [5 10 0 40] 15.01 d'), None); caso('discontinua', 'punto-cuadrado', cortas('2 J [0 7] 0 d'), None); caso('discontinua', 'punto-sin-remate', cortas('0 J [0 7] 0 d'), None)
+caso('discontinua', 'acaba-repetido', cortas('2 J', 'x'), None); caso('discontinua', 'acaba-en-esquina', pdf('2 J 12 w [10 20] 0 d ' + ' '.join(f'{x} {y} m {x + 10} {y} l {x + 10} {y + 5} l' for x in range(15, 380, 30) for y in range(15, 380, 25)) + ' S'), None)
 
 
 # ---- cadena

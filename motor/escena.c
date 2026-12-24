@@ -414,6 +414,7 @@ static void disco(Int *I, Pt c, Mat m, double hw) {
 static void trazo_linea(Int *I, const Pt *q, size_t n, int cerrado, Mat m, Mat inv, double hw, int fino) {
     const Gs *g = &I->g; Pt un = {0, 0}, uprim = {0, 0}; int hay = 0; Pt pa = q[0];
     #define OFF(ux, uy) (Pt){m.a * (ux) + m.c * (uy), m.b * (ux) + m.d * (uy)}
+    if (!cerrado) while (n > 1 && q[n - 1].x == q[n - 2].x && q[n - 1].y == q[n - 2].y) n--;   // el remate del final va en el último lado con largo
     const size_t lados = cerrado ? n : n - 1;
     for (size_t i = 0; i <= lados; i++) {
         Pt b, u; const int ultimo = i == lados;
