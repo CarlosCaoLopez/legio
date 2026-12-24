@@ -355,6 +355,12 @@ def pisos(k=40, n=6):
     return pdf('/S sh', '/Shading<</S 10 0 R>>', [(10, b'<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 400 0]/Extend[true true]/Function 11 0 R>>'), *o])
 caso('funcion', 'pisos-de-tramos', pisos(), None, segundos=30)
 
+# ---- contenido en muchos flujos pequeños: se dibuja entero, quepa o no en lo que se infla de una vez
+def con_flujos(k):
+    b = [f'{i / k:.3f} 0.3 {i % 7 / 7:.2f} rg {i % 200 * 2} {i // 200 * 2} 2 2 re f'.encode() for i in range(k)]; lista = ' '.join(f'{10 + i} 0 R' for i in range(k))
+    return pdf('', objetos=[(3, f'<</Type/Page/Parent 2 0 R/MediaBox[0 0 {LADO} {LADO}]/Resources<<>>/Contents[{lista}]>>'.encode()), *((10 + i, flujo('', d)) for i, d in enumerate(b))]), pdf(b'\n'.join(b))
+for k in (300, 20000, 40000): d, ig = con_flujos(k); caso('contenido', f'{k}-flujos', d, None, igual=ig)
+
 
 # ---- texturas y patrones
 def hojas(lado, giro=0, extra='', n=1):

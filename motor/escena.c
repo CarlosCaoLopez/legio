@@ -80,8 +80,9 @@ typedef struct { const uint8_t *z; uint8_t *sal; size_t nz, cap; int64_t n; } Ch
 static void infla_chico(void *v, int i, int h) { Chico *c = (Chico *)v + i; (void)h; if (c->z) c->n = inflar_serie(c->z, c->nz, c->sal, c->cap); if (c->n >= 0 && c->z) memset(c->sal + c->n, 0, 64); }
 static Chico *chicos(Motor *M, pdf_obj *o, int k) {
     Chico *c = pide0(&M->M, (size_t)k * sizeof *c + 8); int hay = 0; size_t tot = 0;
+    for (int i = 0; i < k; i++) c[i].n = -1;               // todos: al que no entre en el tope de abajo también hay que inflarlo
     for (int i = 0; i < k; i++) {
-        pdf_obj *f = pdf_array_get(M->ctx, o, i); const uint8_t *z; size_t nz; c[i].n = -1;
+        pdf_obj *f = pdf_array_get(M->ctx, o, i); const uint8_t *z; size_t nz;
         if (!pdf_is_stream(M->ctx, f) || !flujo_crudo(M, f, &z, &nz) || nz > 1u << 16) continue;
         c[i].cap = nz * 8 + 4096; if ((tot += c[i].cap) > 64u << 20) break;   // el mismo flujo puede salir cien mil veces en la lista
         c[i].sal = pide(&M->M, c[i].cap + 64); c[i].z = z; c[i].nz = nz; hay++;
