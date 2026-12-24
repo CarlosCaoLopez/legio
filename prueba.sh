@@ -22,6 +22,10 @@ dice "Inflar por trozos contra zlib, con flujos estropeados"
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/inflar_prueba.c motor/inflar.c motor/hilos.c -o "$t/inflar" -lz -lm; "$t/inflar" -m "${MUTACIONES_Z:-10000}" 7
 dice "El predictor de imagen por tramos, contra una cuenta en serie"
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/predictor_prueba.c rutas/imagen/predictor.c motor/inflar.c motor/hilos.c -o "$t/predictor" -lz -lm; "$t/predictor" "${IMAGENES_P:-300}" 7
+dice "JBIG2: lo que añade nuestro parche a jbig2dec, y flujos estropeados"
+j=.trabajo/mupdf-1.28.7-source/thirdparty/jbig2dec
+cc -O1 -g -std=gnu17 -w -DHAVE_STDINT_H -I$j -fsanitize=address,undefined -fno-sanitize=shift,nonnull-attribute -fno-sanitize-recover=undefined pruebas/jbig2_prueba.c $(ls $j/jbig2*.c | grep -vE 'jbig2dec\.c|image_p[nb][gm]\.c') -o "$t/jbig2"
+"$t/jbig2" pruebas/jbig2/imagen.pbm "${MUTACIONES_J:-2000}" 7 pruebas/jbig2/*.jb2
 dice "Leer por el índice de palabras contra leer byte a byte"
 for v in indice portable llano; do
     case $v in indice) d=;; portable) d=-DSIN_SSE;; llano) d=-DSIN_INDICE;; esac

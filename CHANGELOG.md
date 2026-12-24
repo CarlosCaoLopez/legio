@@ -12,6 +12,7 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 
 ### Fixed
 
+- JBIG2: se dibujan las regiones intermedias, los diccionarios que heredan contextos y el refinamiento con Huffman, y no se dibuja un flujo con cabecera de fichero, que la norma no admite en un PDF.
 - Un recorte o relleno con un lado horizontal que cruza la página con los dos extremos fuera podía desaparecer o llenarlo todo: la caja de lo visible no contaba con ese lado.
 
 ### Changed

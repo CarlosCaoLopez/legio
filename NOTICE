@@ -3,12 +3,15 @@ Legio, motor de PDF para pdf-arena.
 Este programa se distribuye con la licencia GNU Affero General Public License, versión 3 (LICENSE), porque se enlaza con MuPDF, que la usa.
 
 MuPDF 1.28.7 (Artifex Software, AGPL-3.0). Es el motor de reserva, y de él se usan también la lectura del fichero, los objetos y las
-fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica cinco cambios nuestros:
+fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica siete cambios nuestros:
   ocmd.patch      grupos de contenido opcional con /OCMD
   numeros.patch   los números de 10 cifras o más ya no se recortan
   imagen.patch    topes de tamaño y desbordamientos de enteros en imágenes
   avisos.patch    un aviso que se salía con INT_MIN
   fuentes.patch   una fuente que no se puede cargar no se reintenta en cada Tf
+  jbig2.patch     lo que le faltaba a jbig2dec de la norma ITU-T T.88: regiones intermedias, contextos que pasan de un diccionario a otro y
+                  refinamiento con Huffman; y topes para los flujos que piden más de lo que traen. Escrito desde la norma
+  jbig2-cabecera.patch  un flujo JBIG2 con cabecera de fichero, que ISO 32000-2 (7.4.7) prohíbe en un PDF, no se dibuja
 MuPDF trae sus propias bibliotecas (freetype, harfbuzz, jbig2dec, lcms2, libjpeg, openjpeg, zlib, brotli y otras) con sus licencias, en
 thirdparty/.
 
@@ -23,5 +26,8 @@ sus lados. La forma de hacerlo con enteros, una rejilla por hilo y su teorema so
 
 Leer por palabras (motor/orden.c) usa una idea de simdjson (Langdale y Lemire, Apache-2.0): marcar en un entero los separadores de cada 64 bytes.
 No se ha copiado código.
+
+Los 15 flujos JBIG2 de pruebas/jbig2/ y su dibujo son de las pruebas de SerenityOS (BSD de dos cláusulas, pruebas/jbig2/LICENSE), tal como los
+reparte pdf-arena.
 
 Los PDFs de prueba de pdf.js (Mozilla, Apache-2.0) se usan para comparar y no se redistribuyen.
