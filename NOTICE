@@ -3,7 +3,7 @@ Legio, motor de PDF para pdf-arena.
 Este programa se distribuye con la licencia GNU Affero General Public License, versión 3 (LICENSE), porque se enlaza con MuPDF, que la usa.
 
 MuPDF 1.28.7 (Artifex Software, AGPL-3.0). Es el motor de reserva, y de él se usan también la lectura del fichero, los objetos y las
-fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica catorce cambios nuestros:
+fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica quince cambios nuestros:
   ocmd.patch      grupos de contenido opcional con /OCMD
   numeros.patch   los números de 10 cifras o más ya no se recortan
   imagen.patch    topes de tamaño y desbordamientos de enteros en imágenes
@@ -16,6 +16,8 @@ fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica catorce cambio
   formulario.patch   el trazado o el W que un formulario deja a medias no pasa a quien lo llama
   mascara.patch   la función de una máscara de alfa vale también fuera de su grupo y para todo lo que se pinta con ella
   sustitutas.patch   glifos nombrados por su número, y Times y Courier reconocidas por su nombre en fuentes CID
+  norma.patch     tintas /None que no pintan, true, false y round en las funciones de tipo 4, listas de modos de fusión, y campos y enlaces con
+                  apariencia
   jbig2.patch     lo que le faltaba a jbig2dec de la norma ITU-T T.88: regiones intermedias, contextos que pasan de un diccionario a otro y
                   refinamiento con Huffman; y topes para los flujos que piden más de lo que traen. Escrito desde la norma
   jbig2-cabecera.patch  un flujo JBIG2 con cabecera de fichero, que ISO 32000-2 (7.4.7) prohíbe en un PDF, no se dibuja

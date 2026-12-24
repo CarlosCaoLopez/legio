@@ -1,0 +1,121 @@
+--- a/source/pdf/pdf-annot.c
++++ b/source/pdf/pdf-annot.c
+@@ -338,7 +338,8 @@
+ 		if (pdf_is_dict(ctx, obj))
+ 		{
+ 			subtype = pdf_dict_get(ctx, obj, PDF_NAME(Subtype));
+-			if (pdf_name_eq(ctx, subtype, PDF_NAME(Link)))
++			/* A link with an appearance stream is painted like any other annotation (ISO 32000-1, 12.5.5) */
++			if (pdf_name_eq(ctx, subtype, PDF_NAME(Link)) && !pdf_dict_getl(ctx, obj, PDF_NAME(AP), PDF_NAME(N), NULL))
+ 				continue;
+ 			if (pdf_name_eq(ctx, subtype, PDF_NAME(Popup)))
+ 				continue;
+--- a/source/pdf/pdf-function.c
++++ b/source/pdf/pdf-function.c
+@@ -346,6 +346,10 @@
+ 			ps_push_int(st, code[pc++].u.i);
+ 			break;
+ 
++		case PS_BOOL:
++			ps_push_bool(st, code[pc++].u.b);
++			break;
++
+ 		case PS_REAL:
+ 			ps_push_real(st, code[pc++].u.f);
+ 			break;
+@@ -646,7 +650,7 @@
+ 			case PS_OP_ROUND:
+ 				if (!ps_is_type(st, PS_INT)) {
+ 					r1 = ps_pop_real(st);
+-					ps_push_real(st, (r1 >= 0) ? floorf(r1 + 0.5f) : ceilf(r1 - 0.5f));
++					ps_push_real(st, floorf(r1 + 0.5f)); /* a tie goes to the greater integer: -6.5 is -6 */
+ 				}
+ 				break;
+ 
+--- a/source/pdf/pdf-interpret.c
++++ b/source/pdf/pdf-interpret.c
+@@ -974,7 +974,21 @@
+ 
+ 	obj = pdf_dict_get(ctx, dict, PDF_NAME(BM));
+ 	if (pdf_is_array(ctx, obj))
+-		obj = pdf_array_get(ctx, obj, 0);
++	{
++		/* The first one that we know */
++		pdf_obj *modes = obj;
++		int k, len = pdf_array_len(ctx, modes);
++		obj = pdf_array_get(ctx, modes, 0);
++		for (k = 0; k < len; k++)
++		{
++			pdf_obj *mode = pdf_array_get(ctx, modes, k);
++			if (pdf_name_eq(ctx, mode, PDF_NAME(Normal)) || fz_lookup_blendmode(pdf_to_name(ctx, mode)) != FZ_BLEND_NORMAL)
++			{
++				obj = mode;
++				break;
++			}
++		}
++	}
+ 	if (pdf_is_name(ctx, obj) && proc->op_gs_BM)
+ 		proc->op_gs_BM(ctx, proc, pdf_to_name(ctx, obj));
+ 
+--- a/source/pdf/pdf-op-run.c
++++ b/source/pdf/pdf-op-run.c
+@@ -1737,6 +1737,22 @@
+  * Material state
+  */
+ 
++/* Separation /None, or a DeviceN with every colorant /None, never paints (ISO 32000-1, 8.6.6.4 and 8.6.6.5) */
++static int
++is_none_colorspace(fz_context *ctx, fz_colorspace *cs)
++{
++	int i, n = fz_colorspace_n(ctx, cs);
++	if (n == 0 || !fz_colorspace_is_device_n(ctx, cs))
++		return 0;
++	for (i = 0; i < n; i++)
++	{
++		const char *name = fz_colorspace_colorant(ctx, cs, i);
++		if (!name || strcmp(name, "None"))
++			return 0;
++	}
++	return 1;
++}
++
+ static void
+ pdf_set_colorspace(fz_context *ctx, pdf_run_processor *pr, int what, fz_colorspace *colorspace)
+ {
+@@ -1754,7 +1770,7 @@
+ 
+ 	fz_drop_colorspace(ctx, mat->colorspace);
+ 
+-	mat->kind = PDF_MAT_COLOR;
++	mat->kind = is_none_colorspace(ctx, colorspace) ? PDF_MAT_NONE : PDF_MAT_COLOR;
+ 	mat->colorspace = fz_keep_colorspace(ctx, colorspace);
+ 
+ 	mat->v[0] = 0;
+@@ -1786,6 +1802,8 @@
+ 
+ 	switch (mat->kind)
+ 	{
++	case PDF_MAT_NONE:
++		break;
+ 	case PDF_MAT_PATTERN:
+ 	case PDF_MAT_COLOR:
+ 		fz_clamp_color(ctx, mat->colorspace, v, mat->v);
+--- a/source/pdf/pdf-run.c
++++ b/source/pdf/pdf-run.c
+@@ -43,14 +43,13 @@
+ 
+ 	pdf_annot_push_local_xref(ctx, annot);
+ 
+-	/* Widgets only get displayed if they have both a T and a TF flag,
+-	 * apparently */
++	/* Without an appearance stream, a widget needs both FT and T */
+ 	if (pdf_name_eq(ctx, pdf_dict_get(ctx, annot->obj, PDF_NAME(Subtype)), PDF_NAME(Widget)))
+ 	{
+ 		pdf_obj *ft = pdf_dict_get_inheritable(ctx, annot->obj, PDF_NAME(FT));
+ 		pdf_obj *t = pdf_dict_get_inheritable(ctx, annot->obj, PDF_NAME(T));
+ 
+-		if (ft == NULL || t == NULL)
++		if ((ft == NULL || t == NULL) && !pdf_dict_getl(ctx, annot->obj, PDF_NAME(AP), PDF_NAME(N), NULL))
+ 		{
+ 			pdf_annot_pop_local_xref(ctx, annot);
+ 			return;

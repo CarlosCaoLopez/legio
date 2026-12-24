@@ -14,6 +14,7 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 
 - JBIG2: se dibujan las regiones intermedias, los diccionarios que heredan contextos y el refinamiento con Huffman, y no se dibuja un flujo con cabecera de fichero, que la norma no admite en un PDF.
 - Un recorte o relleno con un lado horizontal que cruza la página con los dos extremos fuera podía desaparecer o llenarlo todo: la caja de lo visible no contaba con ese lado.
+- Según la norma: una tinta `/None` no pinta, `true`, `false` y `round` en las funciones de tipo 4, la lista de modos de fusión usa el primero que se conoce, y se pintan los campos y los enlaces que traen apariencia. Lo comprueba `pruebas/norma.py`, con 430 casos.
 - Guiones de largo cero: se perdía el que cae justo al empezar la línea, y con remate cuadrado no salía ninguno. Una línea que acaba repitiendo su último punto perdía el remate final.
 - PDFs hostiles: ya no se cuelgan una función tipo 4 con muchos caminos por el mismo grafo, los tramos tipo 3 que comparten listas ni los puntos que cambian de grosor en cada trazo; y un contenido en más de unos 16.000 flujos pequeños se dibuja entero.
 - Estructura estropeada: se abre un PDF cuya raíz de páginas es la propia página, o cuya tabla xref no lleva a ella, y un /Length corto ya no corta la imagen.

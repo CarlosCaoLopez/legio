@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y zlib1g-dev python3-numpy python3-pil
+      - run: sudo apt-get update && sudo apt-get install -y zlib1g-dev python3-numpy python3-pil python3-cryptography
       - run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
@@ -20,5 +20,5 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 -m venv .venv && .venv/bin/pip install numpy pillow && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: python3 -m venv .venv && .venv/bin/pip install numpy pillow cryptography && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: ./prueba.sh

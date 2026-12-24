@@ -698,7 +698,7 @@ static void pon_gs(Int *I, const char *nombre) {
         if (!strcmp(k, "ca")) g->ca[0] = acota01((float)num_de(M, v));
         else if (!strcmp(k, "CA")) g->ca[1] = acota01((float)num_de(M, v));
         else if (!strcmp(k, "BM")) {
-            if (pdf_is_array(ctx, v)) v = pdf_array_get(ctx, v, 0);
+            if (pdf_is_array(ctx, v)) { const int n = pdf_array_len(ctx, v); if (n != 1) FALLA("lista de modos de fusión"); v = pdf_array_get(ctx, v, 0); }
             const char *b = pdf_to_name(ctx, v); int m = -1;
             for (int j = 0; j < 16; j++) if (!strcmp(b, MODOS[j])) m = j;
             if (!strcmp(b, "Compatible")) m = 0;
