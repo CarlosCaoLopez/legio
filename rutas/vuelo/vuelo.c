@@ -296,8 +296,7 @@ static void cuece(void *ctx, Tramo *r, int nuevo, int hilo) {
 // haber pintado, es que cada dibujo lleva la suya y no conviene.
 Vuelo *vuelo_prepara(Motor *M, Mat m, int w, int h) {
     if (!(M->rutas & R_VUELO) || hilos_cuantos() == 1 || w > INT16_MAX || h > INT16_MAX) return NULL;
-    Vuelo *V = pide0(&M->M, sizeof *V); V->m = V->m0 = m; V->t = (Letra){.tz = 1}; V->w = w; V->h = h; const size_t n = (size_t)hilos_cuantos() * sizeof(Cocinero);
-    V->k = (Cocinero *)(((uintptr_t)pide0(&M->M, n + LINEA_CACHE) + LINEA_CACHE - 1) & ~(uintptr_t)(LINEA_CACHE - 1)); return V;
+    Vuelo *V = pide0(&M->M, sizeof *V); V->m = V->m0 = m; V->t = (Letra){.tz = 1}; V->w = w; V->h = h; return V;
 }
 void vuelo_fuente(Vuelo *V, const char *nom, const Fuente *f) {   // las que se pueden usar desde los hilos: con sus glifos sacados
     if (V->nf < 8 && strlen(nom) < sizeof V->fu[0].nom && !strchr(nom, '#')) { strcpy(V->fu[V->nf].nom, nom); V->fu[V->nf++].f = f; }
@@ -318,5 +317,9 @@ int vuelo_mira(Vuelo *V, const uint8_t *t, size_t n) {    // detrás de t[n], 32
     }
     suelta_lexico(&l); V->m = m; V->t = lt; return !cambia;
 }
-Cocina vuelo_cocina(Vuelo *V) { return (Cocina){cuece, V}; }
+Cocina vuelo_cocina(Motor *M, Vuelo *V) {                 // los cocineros, solo si hay algo que cocinar
+    const size_t n = (size_t)hilos_cuantos() * sizeof(Cocinero);
+    V->k = (Cocinero *)(((uintptr_t)pide0(&M->M, n + LINEA_CACHE) + LINEA_CACHE - 1) & ~(uintptr_t)(LINEA_CACHE - 1));
+    return (Cocina){cuece, V};
+}
 int vuelo_vale(const Vuelo *V, const Lista *L, Mat m, const double *v) { return V && V->w == L->w && V->h == L->h && !L->celda && !memcmp(v, &m, sizeof m); }

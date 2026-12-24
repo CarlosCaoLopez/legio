@@ -105,7 +105,7 @@ Malla malla_nueva(int w, int h, void *(*pide)(void *, size_t), void *de);
 Vuelo *vuelo_prepara(Motor *M, Mat m, int w, int h);      // NULL si no conviene
 void vuelo_fuente(Vuelo *V, const char *nom, const Fuente *f);
 int vuelo_mira(Vuelo *V, const uint8_t *t, size_t n);     // el principio del contenido: con qué matriz empezarán los trozos. 0: no conviene
-Cocina vuelo_cocina(Vuelo *V);
+Cocina vuelo_cocina(Motor *M, Vuelo *V);
 int vuelo_vale(const Vuelo *V, const Lista *L, Mat m, const double *v);   // ¿se cocinó con esta matriz (v) y para esta lista?
 void capa_imagen(Motor *M, const Pintura *p, Capa *c);
 void capa_malla(Motor *M, const Pintura *p, Capa *c, int tipo);

@@ -86,7 +86,7 @@ static int de_corrido(Motor *M, pdf_obj *o, struct Leido *L) {
         if (pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= gordo) p[i] = (Parte){z, nz, 1};
         else { p[i].z = 0; p[i].p = bytes_flujo(M, f, &p[i].n); }
     }
-    Cocina co; const int cuece = M->cuece && M->vuelo && principio(M, p, k) && (letras_listas(M), co = vuelo_cocina(M->vuelo), 1);
+    Cocina co; const int cuece = M->cuece && M->vuelo && principio(M, p, k) && (letras_listas(M), co = vuelo_cocina(M, M->vuelo), 1);
     const int64_t r = lee_partes(p, k, UINT64_C(4) << 30, &L->l, &L->suelta, cuece ? &co : NULL); if (r < 0) return 0;
     L->ns = r; cronica("  inflar y leer %.1f MB: %.1f ms, %zu órdenes", (double)L->l.n / 1e6, (ahora_s() - t) * 1e3, L->l.ops);
     if (cuece) { size_t mo = 0, he = 0; for (int i = 0; i < L->l.ntr; i++) { const Tramo *T = &L->l.tr[i]; mo += T->nmo; for (int j = 0; j < T->nhe; j++) he += T->he[j].subs; } if (mo + he) cronica("vuelo: %zu motas, %zu hebras", mo, he); }
