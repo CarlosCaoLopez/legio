@@ -1,0 +1,127 @@
+--- a/source/pdf/pdf-op-run.c
++++ b/source/pdf/pdf-op-run.c
+@@ -362,6 +362,7 @@
+ {
+ 	pdf_obj *softmask;
+ 	fz_colorspace *softmask_cs;
++	pdf_obj *softmask_tr;
+ 	pdf_obj *page_resources;
+ 	fz_matrix ctm;
+ } softmask_save;
+@@ -387,6 +388,7 @@
+ 	fz_colorspace *mask_colorspace;
+ 	int saved_blendmode;
+ 	fz_function *tr = NULL;
++	int everywhere = 0;
+ 	float save_alpha_fill;
+ 	float save_alpha_stroke;
+ 
+@@ -396,6 +398,7 @@
+ 	if (softmask == NULL)
+ 		return gstate;
+ 	save->softmask_cs = softmask_cs;
++	save->softmask_tr = gstate->softmask_tr;
+ 	save->page_resources = gstate->softmask_resources;
+ 	save->ctm = gstate->softmask_ctm;
+ 	save_ctm = gstate->ctm;
+@@ -409,7 +412,24 @@
+ 	if (gstate->luminosity && !mask_colorspace)
+ 		mask_colorspace = fz_device_gray(ctx);
+ 
+-	if (gstate->luminosity)
++	gstate->softmask = NULL;
++	gstate->softmask_cs = NULL;
++	gstate->softmask_resources = NULL;
++	gstate->softmask_tr = NULL;
++
++	/* The transfer function also applies outside the group, where alpha is 0 (ISO 32000-1, 11.6.5.3) */
++	if (!gstate->luminosity && save->softmask_tr)
++	{
++		float zero = 0, outside = 0;
++		tr = load_transfer_function(ctx, save->softmask_tr);
++		if (tr)
++			fz_eval_function(ctx, tr, &zero, 1, &outside, 1);
++		fz_drop_function(ctx, tr);
++		tr = NULL;
++		everywhere = outside > 0;
++	}
++
++	if (gstate->luminosity || everywhere)
+ 		mask_bbox = fz_infinite_rect;
+ 	else
+ 	{
+@@ -417,9 +437,6 @@
+ 		mask_bbox = fz_transform_rect(mask_bbox, gstate->softmask_ctm);
+ 	}
+ 	mask_bbox = fz_intersect_rect(mask_bbox, bbox);
+-	gstate->softmask = NULL;
+-	gstate->softmask_cs = NULL;
+-	gstate->softmask_resources = NULL;
+ 	gstate->ctm = gstate->softmask_ctm;
+ 	save_alpha_fill = gstate->fill.alpha;
+ 	save_alpha_stroke = gstate->stroke.alpha;
+@@ -430,12 +447,7 @@
+ 
+ 	fz_try(ctx)
+ 	{
+-		if (gstate->softmask_tr)
+-		{
+-			tr = load_transfer_function(ctx, gstate->softmask_tr);
+-			pdf_drop_obj(ctx, gstate->softmask_tr);
+-			gstate->softmask_tr = NULL;
+-		}
++		tr = load_transfer_function(ctx, save->softmask_tr);
+ 
+ 		fz_begin_mask(ctx, pr->dev, mask_bbox, gstate->luminosity, mask_colorspace, gstate->softmask_bc, gstate->fill.color_params);
+ 		gstate->blendmode = 0;
+@@ -472,8 +484,10 @@
+ 	gstate->softmask = save->softmask;
+ 	gstate->softmask_cs = save->softmask_cs;
+ 	gstate->softmask_resources = save->page_resources;
++	gstate->softmask_tr = save->softmask_tr;
+ 	gstate->softmask_ctm = save->ctm;
+ 	save->softmask = NULL;
++	save->softmask_tr = NULL;
+ 	save->page_resources = NULL;
+ 
+ 	fz_pop_clip(ctx, pr->dev);
+@@ -527,6 +541,7 @@
+ 	{
+ 		pdf_drop_obj(ctx, softmask.softmask);
+ 		fz_drop_colorspace(ctx, softmask.softmask_cs);
++		pdf_drop_obj(ctx, softmask.softmask_tr);
+ 		pdf_drop_obj(ctx, softmask.page_resources);
+ 		fz_rethrow(ctx);
+ 	}
+@@ -950,6 +965,7 @@
+ 		{
+ 			pdf_drop_obj(ctx, softmask.softmask);
+ 			fz_drop_colorspace(ctx, softmask.softmask_cs);
++		pdf_drop_obj(ctx, softmask.softmask_tr);
+ 			pdf_drop_obj(ctx, softmask.page_resources);
+ 			fz_rethrow(ctx);
+ 		}
+@@ -1108,6 +1124,7 @@
+ 	{
+ 		pdf_drop_obj(ctx, softmask.softmask);
+ 		fz_drop_colorspace(ctx, softmask.softmask_cs);
++		pdf_drop_obj(ctx, softmask.softmask_tr);
+ 		pdf_drop_obj(ctx, softmask.page_resources);
+ 		fz_rethrow(ctx);
+ 	}
+@@ -1280,6 +1297,7 @@
+ 	{
+ 		pdf_drop_obj(ctx, softmask.softmask);
+ 		fz_drop_colorspace(ctx, softmask.softmask_cs);
++		pdf_drop_obj(ctx, softmask.softmask_tr);
+ 		pdf_drop_obj(ctx, softmask.page_resources);
+ 		fz_rethrow(ctx);
+ 	}
+@@ -2598,6 +2623,7 @@
+ 	{
+ 		pdf_drop_obj(ctx, softmask.softmask);
+ 		fz_drop_colorspace(ctx, softmask.softmask_cs);
++		pdf_drop_obj(ctx, softmask.softmask_tr);
+ 		pdf_drop_obj(ctx, softmask.page_resources);
+ 		/* Note: Any SYNTAX errors should have been swallowed
+ 		 * by pdf_process_contents, but in case any escape from other
