@@ -11,7 +11,7 @@
 enum { A = 16, MINIMO = 64, LADOS = 64, NIVELES = 3 };
 static const size_t CAPAS = (size_t)1 << 30;
 enum { CIRCULO, PLANO, ESQUINA, DENTRO, FUERA };          // las tres primeras, lo que se guarda de un recorte que cruza la tesela
-static const int LADO[NIVELES] = {64, 16, 4};
+static const int LADO[NIVELES] = {32, 8, 4};
 static const float MEDIA = 0.7072f, HOLGURA = 0.01f, LEJOS = 16384;   // LEJOS: hasta ahí, el redondeo del float cabe en la holgura
 typedef struct { float *x, *y, *r; int n; } Circulos;
 typedef struct { float *a, *b, *c; int32_t *i, *t; int n, cap; } Cruzan;   // círculo: centro y radio; semiplano: dentro si a x + b y < c
@@ -35,7 +35,8 @@ EN_LINEA uint64_t bits(const uint8_t *b) {
     uint64_t m = 0; for (int k = 0; k < 8; k++) { uint64_t w; memcpy(&w, b + 8 * k, 8); m |= ((w * UINT64_C(0x0102040810204080)) >> 56) << (8 * k); }
     return m;
 }
-EN_LINEA uint64_t fuera(const float *restrict u, float e) { uint8_t b[64]; for (int j = 0; j < 64; j++) b[j] = u[j] > e; return bits(b); }
+EN_LINEA uint32_t fuera32(const float *restrict u, float e) { uint32_t m = 0; for (int j = 0; j < 32; j++) m |= (uint32_t)(u[j] > e) << j; return m; }
+EN_LINEA uint64_t fuera(const float *restrict u, float e) { return fuera32(u, e) | (uint64_t)fuera32(u + 32, e) << 32; }
 EN_LINEA float lejos(float x, float y) { return sqrtf(x * x + y * y); }
 
 // ---- el contorno de un recorte
@@ -145,7 +146,7 @@ static void hereda_de(Obra *o, const Cruzan *l, Cruzan *r, float px, float py, f
     }
 }
 static void pixel(const Obra *o, float px, float py, const Cruzan *l, float *sal) {
-    uint64_t viva = ~UINT64_C(0); float q[4] = {0}, nx = 9, ny = 9, u[64], e[32];
+    uint64_t viva = ~UINT64_C(0); float q[4] = {0}, nx = 9, ny = 9, u[64], e[32], techo = 1e9f;   // techo: ninguna muestra viva tiene u mayor
     for (int s = 0; s < l->n && viva; s += 32) {
         const int m = imin(l->n - s, 32); margenes(l, s, m, px, py, e);
         for (int i = 0; i < m && viva; i++) {
@@ -159,8 +160,9 @@ static void pixel(const Obra *o, float px, float py, const Cruzan *l, float *sal
                     mueren &= fuera(d, r2);
                 } else if (v > -MEDIA) {
                     if (t == CIRCULO) { const float iv = 1 / (l->c[k] - v); a = (px - a) * iv; b = (py - b) * iv; }
-                    if (fabsf(a - nx) + fabsf(b - ny) > 0.004f) { nx = a; ny = b; for (int z = 0; z < 64; z++) u[z] = nx * o->SX[z] + ny * o->SY[z]; }
-                    mueren &= fuera(u, v);
+                    if (fabsf(a - nx) + fabsf(b - ny) > 0.004f) { nx = a; ny = b; techo = 1e9f; for (int z = 0; z < 64; z++) u[z] = nx * o->SX[z] + ny * o->SY[z]; }
+                    if (v >= techo) continue;             // con la misma normal ya se cortó más adentro
+                    mueren &= fuera(u, v); techo = v;
                 }
             }
             if (!mueren) continue;

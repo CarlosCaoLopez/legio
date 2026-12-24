@@ -102,7 +102,7 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 | enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 739 / 774, sin GPU |
 | helipuerto | 352 | 255 | 150-240 | **220** | 416 / 423 |
 | abismo | 339 | 253 | 135-210 | **190** | 637 / 642; girado, 673 / 691 |
-| cebolla | 195 | 135 | 45-90 | **90** | 243 / 246 |
+| cebolla | 195 | 135 | 45-90 | **90** | 243 / 246 con la 777001; con estrellas (524751867), 332 / 335 |
 | infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 961 / 977; p. 999999: 928 / 933 |
 | malla | 133 | 99 | 95-140 | **115** | 870 / 879 |
 | ovillo | 79 | 48 | 25-45 con estimador | **50** | 717 / 737, exacto |
