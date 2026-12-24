@@ -10,7 +10,7 @@ Lo mantiene una sola persona en su tiempo libre: una revisión puede tardar sema
 git clone https://github.com/TU-USUARIO/legio && cd legio
 git switch -c arregla-guiones-cortos
 terceros/mupdf.sh .trabajo && make
-./prueba.sh          # todo lo que no mide tiempo; tarda más de 10 minutos. Pide python3 con numpy y Pillow, y zlib
+./prueba.sh          # todo lo que no mide tiempo; tarda más de 10 minutos. Pide python3 con numpy, Pillow y cryptography, y zlib
 ./genera.sh          # solo si tocas lean/; pide elan
 ```
 
