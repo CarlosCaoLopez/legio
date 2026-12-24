@@ -363,6 +363,11 @@ def rayas(d, w=6, extra=''): return pdf(extra + f'{w} w {d} d ' + ' '.join(f'20 
 caso('discontinua', 'finisima', rayas('[.0003 .0002] 0'), None, igual=pdf('/T gs 6 w ' + ' '.join(f'20 {y} m 380 {y + 9} l S' for y in range(20, 380, 25)), GS.replace('0.4', '0.6'))); caso('discontinua', 'medio-pixel', rayas('[.3 .2] 0'), None); caso('discontinua', 'visible', rayas('[9 4 2 4] 3'), None)
 caso('discontinua', 'remate-redondo', rayas('[.3 9] 0', extra='1 J '), None); caso('discontinua', 'remate-que-tapa', rayas('[.0003 .0002] 0', extra='1 J '), None)
 
+# Guiones de largo cero: puntos. El primero cae justo donde empieza la línea o donde la deja la fase, y con remate cuadrado llevan la dirección de la línea.
+def cortas(pre, fin=''): return pdf(pre + ' 12 w ' + ' '.join(f'{x} {y} m {x + 9} {y + 4} l{fin and f" {x + 9} {y + 4} l"}' for x in range(15, 390, 25) for y in range(15, 390, 25)) + ' S')
+caso('discontinua', 'punto-al-empezar', cortas('1 J [0 40] 0 d'), None); caso('discontinua', 'punto-en-la-fase', cortas('1 J [5 10 0 40] 15 d'), None)
+caso('discontinua', 'fase-tras-el-punto', cortas('1 J [5 10 0 40] 15.01 d'), None); caso('discontinua', 'punto-cuadrado', cortas('2 J [0 7] 0 d'), None); caso('discontinua', 'punto-sin-remate', cortas('0 J [0 7] 0 d'), None)
+
 
 # ---- cadena
 def cadena(n=1500, que='', raro=700):

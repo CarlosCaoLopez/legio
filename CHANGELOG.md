@@ -13,6 +13,7 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 ### Fixed
 
 - Un recorte o relleno con un lado horizontal que cruza la página con los dos extremos fuera podía desaparecer o llenarlo todo: la caja de lo visible no contaba con ese lado.
+- Guiones de largo cero: se perdía el que cae justo al empezar la línea, y con remate cuadrado no salía ninguno.
 
 ### Changed
 
