@@ -1,6 +1,7 @@
 /* El predictor deshecho por tramos (rutas/imagen/predictor.c) contra una cuenta en serie, escrita aparte y con la definición del PNG.
      ./predictor_prueba N semilla [hilos]     N imágenes al azar: tamaño, colores, mezcla de filtros, compresión y tamaño de trozo.
-   Una de cada ocho lleva un filtro que no existe, y otra se queda corta o trae de más. */
+   Una de cada ocho lleva un filtro que no existe, y otra se queda corta o trae de más. A una de cada seis se le estropea el flujo comprimido: ahí
+   basta con que acabe, porque un tramo que falla sin avisar dejaría a los demás esperando para siempre. */
 #include "../rutas/imagen/predictor.h"
 #include <stdio.h>
 #include <zlib.h>
@@ -25,7 +26,7 @@ static void compara(void *v, uint64_t pos, const uint8_t *b, size_t n, int h) { 
 }
 int main(int argc, char **argv) {
     const long N = argc > 1 ? atol(argv[1]) : 1000; az = (argc > 2 ? strtoull(argv[2], NULL, 10) : 1) * 2654435761u + 1; hilos_empieza(argc > 3 ? atoi(argv[3]) : 0);
-    long mal = 0, raras = 0, tramos = 0;
+    long mal = 0, raras = 0, tramos = 0, rotas = 0;
     for (long i = 0; i < N; i++) {
         const size_t nc = 1 + azar() % 3, w = nc * (1 + (azar() % 4 ? azar() % 2000 : azar() % 60000)), png = azar() % 6 != 0; size_t h = 1 + azar() % 90;
         if (w > 100000) h = 1 + h / 3;
@@ -44,14 +45,15 @@ int main(int argc, char **argv) {
         if (rara) d[fila * (azar() % h)] = (uint8_t)(5 + azar() % 251); else if (largo == 0) da = azar() % n; else if (largo == 1) da = n + extra;
         z_stream e = {0}; deflateInit2(&e, (int)(azar() % 10), Z_DEFLATED, 15, 1 + (int)(azar() % 9), (int)(azar() % 5)); const size_t cap = deflateBound(&e, da) + 64; uint8_t *z = malloc(cap);
         e.next_in = d; e.avail_in = (uInt)da; e.next_out = z; e.avail_out = (uInt)cap; deflate(&e, Z_FINISH); const size_t nz = e.total_out; deflateEnd(&e);
+        const int rota = azar() % 6 == 0 && nz; rotas += rota; for (int j = 0; rota && j < 3; j++) z[azar() % (j ? nz : nz < 300 ? nz : 300)] ^= (uint8_t)(1u << azar() % 8);   // una, cerca del principio
         Comp k = {.bien = s, .n = w * h, .vez = calloc(1, w * h)}; const size_t trozo = 512u << (azar() % 9); tramos += (long)(nz / trozo) + 1;
         Filas *F = filas_crea(hilos_cuantos(), (int)nc, w, h, (int)png, compara, &k); if (!F) return 1;
         const int64_t r = inflar_a_tramos(z, nz, filas_llega, filas_acaba, F, n + 8192, trozo); const int bien = filas_suelta(F);
         const size_t espero = da >= n ? w * h : da / fila * w + (da % fila > png ? da % fila - png : 0);
-        const int va = rara ? !bien : bien && r == (int64_t)da && !k.mal && k.suma == espero; raras += rara;
+        const int va = rota ? 1 : rara ? !bien : bien && r == (int64_t)da && !k.mal && k.suma == espero; raras += rara;
         if (!va) { mal++; printf("MAL %ld: w %zu h %zu nc %zu png %zu trozo %zu rara %d bien %d r %lld de %zu suma %llu de %zu distinto %d\n", i, w, h, nc, png, trozo, rara, bien, (long long)r, da, (unsigned long long)k.suma, espero, (int)k.mal); }
         free(k.vez); free(z); free(d); free(s);
     }
-    printf("%ld imágenes, %ld con un filtro que no existe, %ld trozos, %d hilos: %ld mal\n", N, raras, tramos, hilos_cuantos(), mal);
+    printf("%ld imágenes, %ld con un filtro que no existe, %ld con el flujo estropeado, %ld trozos, %d hilos: %ld mal\n", N, raras, rotas, tramos, hilos_cuantos(), mal);
     return mal != 0;
 }

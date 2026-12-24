@@ -22,6 +22,12 @@ dice "Inflar por trozos contra zlib, con flujos estropeados"
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/inflar_prueba.c motor/inflar.c motor/hilos.c -o "$t/inflar" -lz -lm; "$t/inflar" -m "${MUTACIONES_Z:-10000}" 7
 dice "El predictor de imagen por tramos, contra una cuenta en serie"
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/predictor_prueba.c rutas/imagen/predictor.c motor/inflar.c motor/hilos.c -o "$t/predictor" -lz -lm; "$t/predictor" "${IMAGENES_P:-300}" 7
+dice "Leer por el índice de palabras contra leer byte a byte"
+for v in indice portable llano; do
+    case $v in indice) d=;; portable) d=-DSIN_SSE;; llano) d=-DSIN_INDICE;; esac
+    cc $S $cpu -fsanitize=address,undefined -fno-sanitize-recover=undefined $d $(for x in lee_contenido lee_partes suelta_lexico lee_numero ORDEN_TROZO; do echo "-D$x=${x}_$v"; done) -c motor/orden.c -o "$t/orden_$v.o"
+done
+cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/lectura.c "$t"/orden_*.o motor/inflar.c motor/hilos.c -o "$t/lectura" -lm; "$t/lectura" "${LECTURAS:-60000}" 5
 dice "PDFs que rompen cada condición"
 python3 pruebas/rotos.py --guarda | tee "$t/r" | tail -1   # sale con error si hay alguno mal: pipefail
 python3 pruebas/rotos.py --memoria --binario ./legio-asan > "$t/r" || { cat "$t/r"; exit 1; }; tail -1 "$t/r"

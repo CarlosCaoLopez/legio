@@ -7,6 +7,8 @@ import Std.Tactic.BVDecide
 
   `noDigito_ok`   8 bytes a la vez: marca los que no son '0'..'9'. Con `ctz` da la longitud del número sin bucle.
   `ocho_ok`       8 dígitos ASCII → su valor, con 3 productos y sin saltos.
+  `primeros_ok`   Las primeras n cifras de 8 bytes, con el mismo cálculo.
+  `juntaBits_ok`  8 bytes de comparar → 8 bits.
   `entre255_ok`   4 canales de 16 bits a la vez: x/255 redondeado, exacto y sin dividir (mezcla de colores).
 
   Lo escribe Emisor.lean en gen/hojas.h (pruebas/hojas.c lo compara con la versión ingenua)
@@ -121,6 +123,59 @@ theorem ocho_ok (x : BitVec 64) :
     etapa3 _ _ (cuatro_cabe _ _ (par_cabe x 0 1) (par_cabe x 2 3)) (cuatro_cabe _ _ (par_cabe x 4 5) (par_cabe x 6 7))]
   grind
 
+/-! ## Las primeras `n` cifras: correrlas al final deja ceros delante, que no cambian el valor -/
+
+def valor (x : BitVec 64) : Nat → BitVec 64
+  | 0 => 0#64
+  | n + 1 => 10#64 * valor x n + dig x n
+
+/-- Lo que hace `numero_justo` en motor/orden.c: `x << (56 - 8 n) << 8`, en dos veces porque con `n = 0` son 64. -/
+theorem primeros_ok (x : BitVec 64) (n : Nat) (h : n ≤ 7) :
+    ocho.eval (x <<< (56 - 8 * n) <<< 8) = valor x n := by
+  rw [ocho_ok]
+  -- Cada cifra de la palabra corrida es un 0 o una de `x`: eso lo ve el SAT. Los productos, por álgebra.
+  have cero (i : Nat) (hi : i < 8 - n) : dig (x <<< (56 - 8 * n) <<< 8) i = 0#64 := by
+    have c : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 ∨ n = 5 ∨ n = 6 ∨ n = 7 := by omega
+    have d : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+    rcases c with h | h | h | h | h | h | h | h <;> subst h <;>
+      rcases d with h | h | h | h | h | h | h | h <;> subst h <;> first | omega | (clear hi; simp only [dig]; bv_decide)
+  have cifra (j : Nat) (hj : j < n) : dig (x <<< (56 - 8 * n) <<< 8) (8 - n + j) = dig x j := by
+    have c : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 ∨ n = 5 ∨ n = 6 ∨ n = 7 := by omega
+    have d : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
+    rcases c with h | h | h | h | h | h | h | h <;> subst h <;>
+      rcases d with h | h | h | h | h | h | h | h <;> subst h <;> first | omega | (clear cero hj; simp only [dig]; bv_decide)
+  have c : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 ∨ n = 5 ∨ n = 6 ∨ n = 7 := by omega
+  generalize x <<< (56 - 8 * n) <<< 8 = y at *
+  rcases c with h | h | h | h | h | h | h | h <;> subst h
+  · rw [cero 0 (by omega), cero 1 (by omega), cero 2 (by omega), cero 3 (by omega), cero 4 (by omega), cero 5 (by omega), cero 6 (by omega), cero 7 (by omega)]; simp [valor]
+  · rw [cero 0 (by omega), cero 1 (by omega), cero 2 (by omega), cero 3 (by omega), cero 4 (by omega), cero 5 (by omega), cero 6 (by omega), show dig y 7 = dig x 0 from cifra 0 (by omega)]; simp only [valor]; grind
+  · rw [cero 0 (by omega), cero 1 (by omega), cero 2 (by omega), cero 3 (by omega), cero 4 (by omega), cero 5 (by omega), show dig y 6 = dig x 0 from cifra 0 (by omega), show dig y 7 = dig x 1 from cifra 1 (by omega)]; simp only [valor]; grind
+  · rw [cero 0 (by omega), cero 1 (by omega), cero 2 (by omega), cero 3 (by omega), cero 4 (by omega), show dig y 5 = dig x 0 from cifra 0 (by omega), show dig y 6 = dig x 1 from cifra 1 (by omega), show dig y 7 = dig x 2 from cifra 2 (by omega)]; simp only [valor]; grind
+  · rw [cero 0 (by omega), cero 1 (by omega), cero 2 (by omega), cero 3 (by omega), show dig y 4 = dig x 0 from cifra 0 (by omega), show dig y 5 = dig x 1 from cifra 1 (by omega), show dig y 6 = dig x 2 from cifra 2 (by omega), show dig y 7 = dig x 3 from cifra 3 (by omega)]; simp only [valor]; grind
+  · rw [cero 0 (by omega), cero 1 (by omega), cero 2 (by omega), show dig y 3 = dig x 0 from cifra 0 (by omega), show dig y 4 = dig x 1 from cifra 1 (by omega), show dig y 5 = dig x 2 from cifra 2 (by omega), show dig y 6 = dig x 3 from cifra 3 (by omega), show dig y 7 = dig x 4 from cifra 4 (by omega)]; simp only [valor]; grind
+  · rw [cero 0 (by omega), cero 1 (by omega), show dig y 2 = dig x 0 from cifra 0 (by omega), show dig y 3 = dig x 1 from cifra 1 (by omega), show dig y 4 = dig x 2 from cifra 2 (by omega), show dig y 5 = dig x 3 from cifra 3 (by omega), show dig y 6 = dig x 4 from cifra 4 (by omega), show dig y 7 = dig x 5 from cifra 5 (by omega)]; simp only [valor]; grind
+  · rw [cero 0 (by omega), show dig y 1 = dig x 0 from cifra 0 (by omega), show dig y 2 = dig x 1 from cifra 1 (by omega), show dig y 3 = dig x 2 from cifra 2 (by omega), show dig y 4 = dig x 3 from cifra 3 (by omega), show dig y 5 = dig x 4 from cifra 4 (by omega), show dig y 6 = dig x 5 from cifra 5 (by omega), show dig y 7 = dig x 6 from cifra 6 (by omega)]; simp only [valor]; grind
+
+/-! ## Un bit de cada byte, juntos: el movemask que ARM no tiene -/
+
+def juntaBits : E := shr (mul (and v (k 0x8040201008040201#64)) (k 0x0101010101010101#64)) 56
+
+/-- El bit `i` sale del byte `i`. Con bytes que son 0 o 255, como los de una comparación, es la máscara. -/
+theorem juntaBits_ok (x : BitVec 64) :
+    juntaBits.eval x = (x &&& 1#64) ||| (x >>> 8 &&& 2#64) ||| (x >>> 16 &&& 4#64) ||| (x >>> 24 &&& 8#64)
+      ||| (x >>> 32 &&& 16#64) ||| (x >>> 40 &&& 32#64) ||| (x >>> 48 &&& 64#64) ||| (x >>> 56 &&& 128#64) := by
+  simp only [juntaBits, eval]
+  have h (y : BitVec 64) : y * 0x0101010101010101#64 = y + y <<< 8 + y <<< 16 + y <<< 24 + y <<< 32 + y <<< 40 + y <<< 48 + y <<< 56 := by
+    have k1 : y <<< 8 = y * 0x100#64 := by bv_decide
+    have k2 : y <<< 16 = y * 0x10000#64 := by bv_decide
+    have k3 : y <<< 24 = y * 0x1000000#64 := by bv_decide
+    have k4 : y <<< 32 = y * 0x100000000#64 := by bv_decide
+    have k5 : y <<< 40 = y * 0x10000000000#64 := by bv_decide
+    have k6 : y <<< 48 = y * 0x1000000000000#64 := by bv_decide
+    have k7 : y <<< 56 = y * 0x100000000000000#64 := by bv_decide
+    rw [k1, k2, k3, k4, k5, k6, k7]; grind
+  rw [h]; bv_decide
+
 /-! ## x / 255 redondeado, cuatro canales a la vez -/
 
 def entre255 : E :=
@@ -144,7 +199,7 @@ theorem entre255_ok (x : BitVec 64) (h0 : canal x 0 ≤ 65025#16) (h1 : canal x 
 
 /-! ## Emisión -/
 
-theorem todas_validas : noDigito.valida = true ∧ ocho.valida = true ∧ entre255.valida = true := by decide
+theorem todas_validas : noDigito.valida = true ∧ ocho.valida = true ∧ juntaBits.valida = true ∧ entre255.valida = true := by decide
 
 def funcion (nombre doc : String) (e : E) : String :=
   s!"/* {doc} */\nstatic inline uint64_t {nombre}(uint64_t v) \{\n    return {e.c};\n}\n\n"
@@ -153,11 +208,14 @@ def texto : String :=
     "/* GENERADO por lean/Emisor.lean a partir de Hojas: no tocar. */\n#pragma once\n#include <stdint.h>\n\n"
     ++ Hojas.funcion "no_digito" "Bit alto de cada byte que no es '0'..'9' (Hojas.noDigito_ok)." Hojas.noDigito
     ++ Hojas.funcion "ocho_digitos" "Valor de 8 digitos ASCII; el primero, en el byte bajo (Hojas.ocho_ok)." Hojas.ocho
+    ++ Hojas.funcion "junta_bits" "El bit i del byte i, juntos en el byte bajo (Hojas.juntaBits_ok)." Hojas.juntaBits
     ++ Hojas.funcion "entre255x4" "x/255 redondeado en 4 canales de 16 bits, cada uno <= 65025 (Hojas.entre255_ok)." Hojas.entre255
 
 end Hojas
 
 #print axioms Hojas.noDigito_ok
 #print axioms Hojas.ocho_ok
+#print axioms Hojas.primeros_ok
+#print axioms Hojas.juntaBits_ok
 #print axioms Hojas.entre255_un_canal
 #print axioms Hojas.entre255_ok

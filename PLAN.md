@@ -101,7 +101,7 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 | gigapixel | 1560 | 1290 | 930-1250 | **1200** | 2275 / 2286; con predictor, 2154 / 2235 y otro día 2641 / 2676 |
 | enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 739 / 774, sin GPU |
 | helipuerto | 352 | 255 | 150-240 | **220** | 416 / 423 |
-| abismo | 339 | 253 | 135-210 | **190** | 637 / 642; girado, 673 / 691 |
+| abismo | 339 | 253 | 135-210 | **190** | 637 / 642; girado, 673 / 691; leer por palabras y fichas, 690 / 694 (el mismo día, antes 766 / 778) |
 | cebolla | 195 | 135 | 45-90 | **90** | 243 / 246 con la 777001; con estrellas (524751867), 332 / 335 |
 | infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 961 / 977; p. 999999: 928 / 933 |
 | malla | 133 | 99 | 95-140 | **115** | 870 / 879 |
@@ -214,7 +214,7 @@ Antes que el motor, porque es lo que permite que Claude Code optimice solo sin e
 
 - [x] **Hilos.** Un grupo creado antes de abrir el fichero, con clase `USER_INTERACTIVE`. El reparto es un contador atómico, no colas entre etapas: quien acaba coge el siguiente trozo. Giran antes de dormir lo que diga la fase 0.
 - [ ] **Memoria.** Un bloque por hilo, reservado una vez y reutilizado entre páginas. Nada de `malloc` en el camino rápido.
-- [x] **Inflar por trozos** (`Flate.lean`). Cada hilo busca un comienzo de bloque creíble, infla con marcas de 16 bits y dice en qué bit acaba. La única cadena en serie son las ventanas de 32 KB. Si un trozo no cose, se repite desde el bit bueno. Tablas de 12 bits con tablas secundarias; el estado, en variables locales, porque escribir por un `uint8_t *` obliga al compilador a releer todo lo demás.
+- [x] **Inflar por trozos** (`Flate.lean`). Cada hilo busca un comienzo de bloque creíble, infla con marcas de 16 bits y dice en qué bit acaba. La única cadena en serie son las ventanas de 32 KB. Si un trozo no cose, se repite desde el bit bueno. Con marcas se guardan las copias, no lo inflado. Tablas de 12 bits con tablas secundarias; el estado, en variables locales, porque escribir por un `uint8_t *` obliga al compilador a releer todo lo demás.
 - [x] **Lector.** El que gane en la fase 0, completado con cadenas, diccionarios, comentarios e imágenes en línea. El corte entre trozos cae en un espacio y se comprueba igual que en Deflate: el estado al acabar tiene que ser el supuesto.
 - [x] **Estado por trozos** (`Trozos.lean`): cada trozo entrega su efecto sobre `q`, `Q` y el estado gráfico, y las órdenes que ya puede situar.
 - [ ] **Teselas** (`Orden`, `Oclusion`): listas por tesela, de arriba abajo mientras lo de encima tape. Sin las listas, una página de texto va 25 veces más lenta (medido en x86).

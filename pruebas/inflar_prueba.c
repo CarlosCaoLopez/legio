@@ -25,10 +25,22 @@ static void compara(void *c, uint64_t pos, const uint8_t *b, size_t n, int h) {
     Comp *k = c; (void)h; atomic_fetch_add(&k->suma, n);
     if (pos + n > k->n || memcmp(k->bien + pos, b, n)) atomic_store(&k->mal, 1);
 }
+// 200 MB en bloques sin comprimir y, sin ningún bloque dinámico por medio, uno final con copias: los literales pendientes se apuntan todos a la vez.
+static int sin_comprimir(void) {
+    enum { K = 3052, L = 65535 }; const size_t n = (size_t)K * L + 600; uint8_t *z = malloc((size_t)K * (L + 5) + 4096), *b = malloc(n), *q = z; if (!z || !b) return 0;
+    *q++ = 0x78; *q++ = 1;
+    for (size_t i = 0; i < K; i++) { const uint8_t c[5] = {0, 255, 255, 0, 0}; memcpy(q, c, 5); memset(q + 5, (int)(i % 251), L); memcpy(b + i * L, q + 5, L); q += 5 + L; }
+    memset(b + n - 600, 'x', 600); z_stream e = {0}; deflateInit2(&e, 9, Z_DEFLATED, -15, 8, Z_FIXED); e.next_in = b + n - 600; e.avail_in = 600; e.next_out = q; e.avail_out = 4096; deflate(&e, Z_FINISH); q += e.total_out; deflateEnd(&e);
+    const size_t nz = (size_t)(q - z); uint8_t *j = malloc(nz); if (!j) return 0;
+    memcpy(j, z, nz); free(z);
+    Comp c = {.bien = b, .n = n}; const int64_t r = inflar_a(j, nz, compara, &c, UINT64_C(1) << 30, 1 << 20); free(j); free(b);
+    return r == (int64_t)n && !c.mal && c.suma == n;
+}
 int main(int argc, char **argv) {
     hilos_empieza(0);
     if (argc > 2 && !strcmp(argv[1], "-m")) {
         const long N = atol(argv[2]); az = argc > 3 ? strtoull(argv[3], NULL, 10) * 2654435761u + 1 : 88172645463325252u;
+        if (!sin_comprimir()) { printf("200 MB SIN COMPRIMIR, MAL\n"); return 1; }
         enum { T = 300000 }; uint8_t *t = malloc(T), *z = malloc(2 * T), *a = malloc(8 * T), *q = malloc(2 * T);
         long acepta = 0, distintos = 0, sin = 0;
         for (long i = 0; i < N; i++) {
