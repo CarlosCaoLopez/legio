@@ -14,6 +14,7 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 
 - Un recorte o relleno con un lado horizontal que cruza la página con los dos extremos fuera podía desaparecer o llenarlo todo: la caja de lo visible no contaba con ese lado.
 - Guiones de largo cero: se perdía el que cae justo al empezar la línea, y con remate cuadrado no salía ninguno. Una línea que acaba repitiendo su último punto perdía el remate final.
+- PDFs hostiles: ya no se cuelgan una función tipo 4 con muchos caminos por el mismo grafo, los tramos tipo 3 que comparten listas ni los puntos que cambian de grosor en cada trazo; y un contenido en más de unos 16.000 flujos pequeños se dibuja entero.
 
 ### Changed
 

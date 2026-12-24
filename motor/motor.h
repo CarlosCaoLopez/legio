@@ -39,7 +39,7 @@ typedef struct { uint32_t geo; int32_t clip, pint, masc; float rgb[3], alfa; uin
 typedef struct { pdf_obj *grupo; Mat m; float fondo[3]; float *p; } Mascara;   // p: w*h, calculada al preparar
 
 typedef struct {
-    int w, h, nivel; size_t trabajo; const Celda *celda;   // celda: la que se está interpretando, si el mosaico no deja huecos
+    int w, h, nivel; size_t trabajo, cobs; const Celda *celda;   // cobs: bytes en coberturas de puntos; celda: la que se está interpretando, si el mosaico no deja huecos
     VEC(Dib) d; VEC(Geo) g; VEC(Recorte) c; VEC(Pintura) p; VEC(Mascara) m;
     Geo *ajenas[65]; int najenas;                         // las geometrías que sacó cada hilo, donde las dejó (por_trozos)
 } Lista;
@@ -54,7 +54,7 @@ typedef struct Motor { Memoria M; fz_context *ctx; pdf_document *doc; const uint
     VEC(struct Hecha { int num, w, h; Mat m; float fondo[3]; const float *p; }) mascaras;
     VEC(struct Bytes { int num; const uint8_t *p; size_t n; uint8_t *suelta; int64_t ns; }) bytes;
     VEC(struct Coste { int num; double c; }) costes;
-    VEC(struct FunG { int num; Funcion *f; }) funs;
+    VEC(struct FunG { int num; pdf_obj *o; Funcion *f; }) funs;
     struct Motor *fijo;                                   // lo que sirve para otras páginas del documento (los formularios ya leídos), o NULL
     double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
 enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_CORRIDO = 256, R_TINTA = 512, R_TODAS = 1023 };

@@ -37,7 +37,7 @@ static Ps *lee_ps(Motor *M, const uint8_t *t, size_t n, size_t *np) {
 }
 
 // ---- un trozo: ejecución con símbolos sobre un grafo sin nodos repetidos
-typedef struct { Motor *M; VEC(Nodo) n; int32_t *disp; size_t nd; VEC(int32_t) p; int prof; } Simb;
+typedef struct { Motor *M; VEC(Nodo) n; int32_t *disp; size_t nd; VEC(int32_t) p; int prof; VEC(int32_t) neg, pend; } Simb;   // neg: el nodo ya cambiado de signo, más 1, o 0
 static double calcula(int op, double a, double b, double c);
 static uint64_t mezcla64(uint64_t h) { h ^= h >> 33; h *= UINT64_C(0xff51afd7ed558ccd); h ^= h >> 33; h *= UINT64_C(0xc4ceb9fe1a85ec53); return h ^ (h >> 33); }
 static uint64_t huella(const Nodo *n) { uint64_t k; memcpy(&k, &n->k, 8); return mezcla64(mezcla64(mezcla64((uint64_t)n->op * 1000003u + (uint32_t)n->a) + (uint32_t)n->b) + (uint32_t)n->c + mezcla64(k)); }
@@ -55,15 +55,32 @@ static int32_t nodo(Simb *S, Nodo n) {
 }
 static int32_t kte(Simb *S, double v, int logico) { return nodo(S, (Nodo){.op = F_CONST, .logico = (uint8_t)logico, .a = -1, .b = -1, .c = logico, .k = v}); }
 static int es_k(Simb *S, int32_t a) { return S->n.v[a].op == F_CONST; }
+static int32_t hace(Simb *S, int op, int32_t a, int32_t b, int32_t c);
+// El cambio de signo entra en cada sumando. Cada nodo se cambia una sola vez: en un grafo donde cada suma usa dos veces la anterior, los caminos son
+// 2^n y los nodos, n. Con pila propia: la cadena de sumas puede ser tan larga como la función.
+static int32_t niega(Simb *S, int32_t a0) {
+    Motor *M = S->M; const size_t base = S->pend.n; EMPUJA(&M->M, S->pend) = a0;
+    while (S->pend.n > base) {
+        const int32_t x = S->pend.v[S->pend.n - 1], *hecho; int32_t r; while (S->neg.n < S->n.n) EMPUJA(&M->M, S->neg) = 0;
+        hecho = S->neg.v; if (hecho[x]) { S->pend.n--; continue; }
+        const Nodo n = S->n.v[x];
+        if (n.op == F_CONST) r = kte(S, -n.k, 0);
+        else if (n.op == F_NEG) r = n.a;
+        else if (n.op == F_ADD) {
+            if (!hecho[n.a]) { EMPUJA(&M->M, S->pend) = n.a; continue; }
+            if (!hecho[n.b]) { EMPUJA(&M->M, S->pend) = n.b; continue; }
+            r = hace(S, F_ADD, hecho[n.a] - 1, hecho[n.b] - 1, -1);
+        } else r = nodo(S, (Nodo){.op = F_NEG, .a = x, .b = -1, .c = -1});
+        S->neg.v[x] = r + 1; S->pend.n--;
+    }
+    return S->neg.v[a0] - 1;
+}
 // Reescrituras que no cambian ni un bit (salvo el signo de un cero): a-b = a+(-b), -(a+b) = -a + -b, x+x = 2x, y no(a<b) = b<=a.
 static int32_t hace(Simb *S, int op, int32_t a, int32_t b, int32_t c) {
     const Nodo *N = S->n.v; int log = op == F_LT || op == F_LE || op == F_EQ || op == F_NOT || op == F_Y || op == F_O || op == F_XO;
     if (op == F_SEL) { if (b == c) return b; if (es_k(S, a)) return N[a].k != 0 ? b : c; log = N[b].logico; }
     else if (es_k(S, a) && (b < 0 || es_k(S, b))) return kte(S, calcula(op, N[a].k, b < 0 ? 0 : N[b].k, 0), log);
-    if (op == F_NEG) {
-        if (N[a].op == F_NEG) return N[a].a;
-        if (N[a].op == F_ADD) { const int32_t x = N[a].a, y = N[a].b, u = hace(S, F_NEG, x, -1, -1), v = hace(S, F_NEG, y, -1, -1); return hace(S, F_ADD, u, v, -1); }
-    }
+    if (op == F_NEG) return niega(S, a);
     if (op == F_NOT) {
         if (N[a].op == F_NOT) return N[a].a;
         if (N[a].op == F_LT) return hace(S, F_LE, N[a].b, N[a].a, -1);
@@ -192,21 +209,34 @@ static Trozo *compila(Motor *M, const Ps *p, size_t n, int nent, const uint8_t *
     for (int s = 0; s < t->nsal; s++) { t->sal[s] = reg[t->raiz[s]]; FIJA(t->sal[s]); }
     return t;
 }
+static uint64_t huella_de(const Trozo *t) {
+    uint64_t h = mezcla64((uint64_t)t->nent * 1000003u + (uint64_t)t->nsal); for (int i = 0; i < t->nsal; i++) h = mezcla64(h + (uint32_t)t->raiz[i]);
+    for (size_t i = 0; i < t->nn; i++) h = mezcla64(h + huella(&t->n[i]) + t->n[i].logico);
+    return h;
+}
+// Los trozos ya vistos, por su huella: buscarlos uno a uno es cuadrático en cuanto hay muchos distintos.
+typedef struct { uint32_t *v; size_t n, cap; } Indice;   // casillas: número + 1; el que busca compara
+static void hueco_en(Motor *M, Indice *x, const uint64_t *h) {   // sitio para uno más; h[i]: la huella del número i
+    if ((x->n + 1) * 2 <= x->cap) return;
+    const size_t c = x->cap ? x->cap * 2 : 64; uint32_t *v = pide0(&M->M, c * 4);
+    for (size_t i = 0; i < x->n; i++) { size_t j = h[i] & (c - 1); while (v[j]) j = (j + 1) & (c - 1); v[j] = (uint32_t)i + 1; }
+    x->v = v; x->cap = c;
+}
 static int mismo(const Trozo *a, const Trozo *b) {
     if (a->nent != b->nent || a->nsal != b->nsal || a->nn != b->nn || memcmp(a->raiz, b->raiz, (size_t)a->nsal * 4)) return 0;
     for (size_t i = 0; i < a->nn; i++) { const Nodo *x = &a->n[i], *y = &b->n[i]; if (x->op != y->op || x->logico != y->logico || x->a != y->a || x->b != y->b || x->c != y->c || memcmp(&x->k, &y->k, 8)) return 0; }
     return 1;
 }
 // ¿La casilla s es un contador? Solo se suma una constante o se cambia por algo que no depende de ella, y nadie más la mira.
-static int depende(const Trozo *t, int32_t x, int s, uint8_t *v) {   // v: 0 sin ver, 1 no, 2 sí
+static int depende(const Trozo *t, int32_t x, int s, uint8_t *v) {   // v: 0 sin ver; en los dos bits de abajo, 1 no, 2 sí
     if (x < 0) return 0;
-    if (v[x]) return v[x] == 2;
+    if (v[x]) return (v[x] & 3) == 2;
     const Nodo *n = &t->n[x]; int r;
     if (n->op == F_ENT) r = n->a == s; else if (n->op == F_CONST) r = 0; else r = depende(t, n->a, s, v) | depende(t, n->b, s, v) | depende(t, n->c, s, v);
     v[x] = r ? 2 : 1; return r;
 }
-static int afin(const Trozo *t, int32_t x, int s, uint8_t *v) {
-    if (!depende(t, x, s, v)) return 1;
+static int afin(const Trozo *t, int32_t x, int s, uint8_t *v);
+static int afin_(const Trozo *t, int32_t x, int s, uint8_t *v) {
     const Nodo *n = &t->n[x];
     if (n->op == F_ENT) return 1;
     if (n->op == F_ADD) {
@@ -215,6 +245,11 @@ static int afin(const Trozo *t, int32_t x, int s, uint8_t *v) {
     }
     if (n->op == F_SEL) return !depende(t, n->a, s, v) && afin(t, n->b, s, v) && afin(t, n->c, s, v);
     return 0;
+}
+static int afin(const Trozo *t, int32_t x, int s, uint8_t *v) {   // lo ya mirado, en los bits 4 (sí) y 8 (no): dos ramas que parten del mismo valor lo miran dos veces
+    if (!depende(t, x, s, v)) return 1;
+    if (!(v[x] & 12)) v[x] |= afin_(t, x, s, v) ? 4 : 8;
+    return v[x] & 4;
 }
 static int contador(Motor *M, const Trozo *t, int s) {
     if (t->nn > 4000) return 0;
@@ -230,22 +265,24 @@ static void carga_ps(Motor *M, Funcion *f, pdf_obj *o) {
     // Se corta detrás de cada `if` de fuera. Trozos con las mismas órdenes se compilan una vez.
     size_t nif = 0; for (size_t i = 0, d = 0; i < n; i++) { if (p[i].op == PS_ABRE) d++; else if (p[i].op == PS_CIERRA) d--; else if (!d && (p[i].op == PS_if || p[i].op == PS_ifelse)) nif++; }
     const int cortar = nif >= 8 && (M->rutas & R_BUCLE); size_t ini = 0;
-    VEC(struct { uint64_t h; size_t i, n; int id, prof; }) visto = {0};
+    VEC(struct { size_t i, n; int id, prof; }) visto = {0}; VEC(uint64_t) hv = {0}, ht = {0}; Indice xv = {0}, xt = {0};
     for (size_t i = 0, d = 0; i <= n; i++) {
         if (i < n) { if (p[i].op == PS_ABRE) d++; else if (p[i].op == PS_CIERRA) d--; if (!cortar || d || (p[i].op != PS_if && p[i].op != PS_ifelse)) continue; } else if (ini == n && tr.n) break;
         const size_t fin = i < n ? i + 1 : n; uint64_t h = (uint64_t)prof;
         for (size_t j = ini; j < fin; j++) { uint64_t k; memcpy(&k, &p[j].v, 8); h = mezcla64(h * 31 + p[j].op + k); }
         for (int j = 0; j < prof; j++) h = h * 3 + log[j];
-        int este = -1;
-        for (size_t j = 0; j < visto.n && este < 0; j++) if (visto.v[j].h == h && visto.v[j].n == fin - ini && visto.v[j].prof == prof) {
+        int este = -1; h = mezcla64(h); hueco_en(M, &xv, hv.v); size_t cv = h & (xv.cap - 1);
+        for (; xv.v[cv] && este < 0; cv = (cv + 1) & (xv.cap - 1)) { const size_t j = xv.v[cv] - 1; if (hv.v[j] != h || visto.v[j].n != fin - ini || visto.v[j].prof != prof) continue;
             int ig = 1; for (size_t k = 0; k < fin - ini && ig; k++) { const Ps *a = &p[ini + k], *c = &p[visto.v[j].i + k]; ig = a->op == c->op && !memcmp(&a->v, &c->v, 8); }
             if (ig) este = visto.v[j].id;
         }
         if (este < 0) {
-            Trozo *t1 = compila(M, p + ini, fin - ini, prof, log); este = (int)tr.n;
-            for (size_t j = 0; j < tr.n; j++) if (mismo(tr.v[j], t1)) { este = (int)j; break; }
-            if (este == (int)tr.n) EMPUJA(&M->M, tr) = t1;
-            if (visto.n < 4096) { size_t j = visto.n; (void)EMPUJA(&M->M, visto); visto.v[j].h = h; visto.v[j].i = ini; visto.v[j].n = fin - ini; visto.v[j].id = este; visto.v[j].prof = prof; }
+            Trozo *t1 = compila(M, p + ini, fin - ini, prof, log); const uint64_t g = huella_de(t1); hueco_en(M, &xt, ht.v); size_t ct = g & (xt.cap - 1);
+            while (xt.v[ct] && !(ht.v[xt.v[ct] - 1] == g && mismo(tr.v[xt.v[ct] - 1], t1))) ct = (ct + 1) & (xt.cap - 1);
+            if (xt.v[ct]) este = (int)xt.v[ct] - 1;
+            else { este = (int)tr.n; EMPUJA(&M->M, tr) = t1; EMPUJA(&M->M, ht) = g; xt.v[ct] = (uint32_t)++xt.n; }
+            size_t j = visto.n; (void)EMPUJA(&M->M, visto); visto.v[j].i = ini; visto.v[j].n = fin - ini; visto.v[j].id = este; visto.v[j].prof = prof;
+            EMPUJA(&M->M, hv) = h; xv.v[cv] = (uint32_t)++xv.n;
         }
         EMPUJA(&M->M, id) = este; prof = tr.v[este]->nsal; memcpy(log, tr.v[este]->logica, (size_t)prof); ini = fin;
         if (i >= n) break;
@@ -427,7 +464,8 @@ void evalua(const Funcion *f, int n, const double *x, const double *y, float *sa
 }
 static Funcion *carga(Motor *M, pdf_obj *o, int nent, int nsal, int prof) {
     fz_context *ctx = M->ctx; const int num = pdf_to_num(ctx, o);
-    for (size_t i = 0; num && i < M->funs.n; i++) if (M->funs.v[i].num == num && M->funs.v[i].f->nent == nent && M->funs.v[i].f->nsal == nsal) return M->funs.v[i].f;
+    // Las que van escritas en su sitio no tienen número: se reconocen por el objeto, que sigue vivo. Si no, listas compartidas unas dentro de otras son k^8.
+    for (size_t i = 0; i < M->funs.n; i++) if ((num ? M->funs.v[i].num == num : M->funs.v[i].o == o) && M->funs.v[i].f->nent == nent && M->funs.v[i].f->nsal == nsal) return M->funs.v[i].f;
     if (prof > 8 || !pdf_is_dict(ctx, o)) FALLA("función rara");
     Funcion *f = pide0(&M->M, sizeof *f); pdf_obj *d = pdf_dict_gets(ctx, o, "Domain"), *r = pdf_dict_gets(ctx, o, "Range"), *q;
     f->tipo = pdf_to_int(ctx, pdf_dict_gets(ctx, o, "FunctionType")); f->nent = nent; f->nsal = nsal;
@@ -446,7 +484,8 @@ static Funcion *carga(Motor *M, pdf_obj *o, int nent, int nsal, int prof) {
         q = pdf_dict_gets(ctx, o, "Encode"); if (pdf_array_len(ctx, q) != 2 * f->k) FALLA("función: Encode"); for (int i = 0; i < 2 * f->k; i++) f->cod[i] = num_de(M, pdf_array_get(ctx, q, i));
     } else if (f->tipo == 4 && f->hay_ran && pdf_is_stream(ctx, o)) carga_ps(M, f, o);
     else FALLA("función que dibuja la reserva");
-    if (num) { size_t i = M->funs.n; (void)EMPUJA(&M->M, M->funs); M->funs.v[i].num = num; M->funs.v[i].f = f; }
+    if (!num) EMPUJA(&M->M, M->objs) = pdf_keep_obj(ctx, o);
+    const size_t i = M->funs.n; (void)EMPUJA(&M->M, M->funs); M->funs.v[i].num = num; M->funs.v[i].o = num ? NULL : o; M->funs.v[i].f = f;
     return f;
 }
 Funcion *carga_funcion(Motor *M, pdf_obj *o, int nent, int nsal) { if (nsal < 1 || nsal > 4) FALLA("función: salidas"); return carga(M, o, nent, nsal, 0); }

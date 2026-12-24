@@ -52,6 +52,14 @@ caso('puntos', 'escala-desigual', pdf(base + '2 0 0 0.5 0 0 cm 6 w ' + puntos([(
 caso('puntos', 'q-en-medio', pdf(base + puntos(P[:500]) + 'q 0 0 1 RG 7 w ' + puntos(P[500:700]) + 'Q ' + puntos(P[700:1500])), 1)
 caso('puntos', 'grandes', pdf('1 J 60 w 0.1 0.5 0.3 RG ' + puntos(P[:40])), None)
 caso('puntos', 'no-son-puntos', pdf('1 J 3 w ' + ''.join(f'{x:.2f} {y:.2f} m {x + 5:.2f} {y:.2f} l S\n' for x, y in P[:800])), 0)
+# De radio en radio y con coordenadas enteras: cada punto es una racha. Rehacer la tabla de sellos en cada una son minutos.
+def alternos(w, n): return pdf('1 J 0 0.3 0.1 RG\n' + ''.join(f'{w(i):.5f} w {x} {y} m {x} {y} l S\n' for i, (x, y) in enumerate(Pe[:n])))
+Pe = [(random.Random(i).randrange(20, 380), random.Random(-i).randrange(20, 380)) for i in range(60000)]
+caso('puntos', 'dos-grosores', alternos(lambda i: .3 + .4 * (i & 1), 60000), 1, segundos=30)
+caso('puntos', 'cien-grosores', alternos(lambda i: .2 + i % 100 * .14, 30000), 1, segundos=30)
+caso('puntos', 'cada-uno-el-suyo', alternos(lambda i: 1 * (i * .6180339887 % 1) + .1, 30000), 1, segundos=30)
+# Rachas de dos puntos en esquinas opuestas: cada una pide la cobertura de la página entera. Tiene que ir a la reserva antes de comerse la memoria.
+caso('puntos', 'lejanos', pdf('1 J\n' + ''.join(f'{3 + 2 * (i & 1)} w 0 {i % 256 / 255:.3f} 0 RG {5 + i % 7} 5 m {5 + i % 7} 5 l S 395 {395 - i % 9} m 395 {395 - i % 9} l S\n' for i in range(12000))), 1, segundos=60)
 caso('puntos', 'recortados', pdf('q 100 100 200 150 re W n ' + base + puntos(P) + 'Q'), 1)
 
 
@@ -333,6 +341,25 @@ def cuenta_escape_en(blo, e):
 for q, sal in (('control', 1), ('constante', None), ('limite', None)):
     s, b = escape(que=q); caso('bucle', q, sombra_f(s), sal, verdad=lambda b=b: cuenta_escape(b))
 s, b = escape(6); caso('bucle', 'pocas', sombra_f(s), 0, verdad=lambda b=b: cuenta_escape(b, 4))
+# Grafos con muy pocos nodos y 2^n caminos: cada suma usa dos veces la anterior, y al final un cambio de signo o una pregunta sobre toda la cadena.
+def gris(v): return lambda: np.repeat((np.clip(v((np.arange(LADO) + .5) / 4), 0, 1) * 255)[None, :, None], LADO, 0).repeat(3, 2)
+caso('funcion', 'negada', sombra_f('{ pop ' + 'dup 1 add add ' * 40 + f'neg {.5 ** 47:.24f} mul 1 add dup dup }}'), None, segundos=30, verdad=gris(lambda x: 1 - (x + 1) / 128))
+caso('funcion', 'negada-larga', sombra_f('{ pop 100 div ' + '0.5 add -0.5 add ' * 100000 + 'neg 1 add dup dup }'), None, segundos=100, lado=40, verdad=lambda: np.repeat((1 - (np.arange(40) + .5) / 40)[None, :, None], 40, 0).repeat(3, 2) * 255)
+caso('funcion', 'contador-en-rombo', sombra_f('{ 0 ' + ('1 index 50 gt { ' + '2 index 30 gt { 1 add } { 2 add } ifelse ' * 40 + '} if ') * 12 + '1000 div exch pop exch pop dup dup }'), 1, segundos=30,
+     verdad=lambda: np.repeat(np.where(np.arange(LADO)[:, None] < 200, np.where(np.arange(LADO) >= 120, .48, .96)[None, :], 0)[:, :, None] * 255, 3, 2))
+caso('funcion', 'trozos-distintos', sombra_f('{ exch pop ' + ''.join(f'dup {i % 90 + 5} gt {{ {i}.5 add {i}.5 sub }} if ' for i in range(50000)) + '100 div dup dup }'), None, segundos=20, lado=40, verdad=lambda: np.repeat((1 - (np.arange(40) + .5) / 40)[:, None, None], 40, 1).repeat(3, 2) * 255)
+# Tramos escritos en su sitio que comparten la lista de los siguientes: siete pisos de 40.
+def pisos(k=40, n=6):
+    t = lambda i: (f'<</FunctionType 3/Domain[0 1]/Functions {i} 0 R/Bounds[' + ' '.join(f'{.95 + j * .001:.3f}' for j in range(k - 1)) + ']/Encode[0 1 ' + '1 1 ' * (k - 1) + ']>>')
+    o = [(11, t(12).encode()), *((12 + i, ('[' + t(13 + i) * k + ']').encode()) for i in range(n)), (12 + n, ('[' + '<</FunctionType 2/Domain[0 1]/N 1/C0[1 0 0]/C1[0 0 1]>>' * k + ']').encode())]
+    return pdf('/S sh', '/Shading<</S 10 0 R>>', [(10, b'<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 400 0]/Extend[true true]/Function 11 0 R>>'), *o])
+caso('funcion', 'pisos-de-tramos', pisos(), None, segundos=30)
+
+# ---- contenido en muchos flujos pequeños: se dibuja entero, quepa o no en lo que se infla de una vez
+def con_flujos(k):
+    b = [f'{i / k:.3f} 0.3 {i % 7 / 7:.2f} rg {i % 200 * 2} {i // 200 * 2} 2 2 re f'.encode() for i in range(k)]; lista = ' '.join(f'{10 + i} 0 R' for i in range(k))
+    return pdf('', objetos=[(3, f'<</Type/Page/Parent 2 0 R/MediaBox[0 0 {LADO} {LADO}]/Resources<<>>/Contents[{lista}]>>'.encode()), *((10 + i, flujo('', d)) for i, d in enumerate(b))]), pdf(b'\n'.join(b))
+for k in (300, 20000, 40000): d, ig = con_flujos(k); caso('contenido', f'{k}-flujos', d, None, igual=ig)
 
 
 # ---- texturas y patrones
@@ -437,12 +464,14 @@ trozo('orden-desconocida', 0, medio='1 0 0 0 k')
 trozo('matrices-seguidas', None, medio='1.001 0 0 0.999 0 0 cm ' * 400)
 trozo('fuente-que-falta', 0, medio='BT /Nada 9 Tf ET')
 trozo('muchos-q', None, medio='q 1 w ' * 90)
-SALTA = {'puntos': r'^puntos: (\d|grandes)', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d', 'tinta': '^tinta:', 'trozos': r'^ *interpretar en \d'}
+SALTA = {'puntos': r'^puntos: (\d|grandes)', 'recortes': '^recortes:', 'imagen': '^imagen:', 'reticula': '^reticula:', 'agujas': '^agujas:', 'bucle': r'función:.* [1-9]\d* repetidas', 'funcion': r'función:.* [1-9]\d* repetidas', 'rondas': 'con rondas', 'texturas': 'textura de grupo', 'cadena': r'^cadena: \d', 'tinta': '^tinta:', 'trozos': r'^ *interpretar en \d'}
 APAGABLE = {'puntos', 'rondas', 'recortes', 'cadena', 'agujas', 'bucle', 'texturas', 'trozos', 'tinta'}
 
 
-def dibuja(f, sal, pags, lado=LADO, **env):
-    r = subprocess.run([A.binario, f, str(lado), sal, *map(str, pags)], capture_output=True, text=True, timeout=120, env={**os.environ, 'MOTOR_CRONICA': '1', **env}); v = []
+SEGUNDOS, TAM = 120, LADO              # los del caso
+def dibuja(f, sal, pags, lado=None, **env):
+    lado = lado or TAM
+    r = subprocess.run([A.binario, f, str(lado), sal, *map(str, pags)], capture_output=True, text=True, timeout=SEGUNDOS, env={**os.environ, 'MOTOR_CRONICA': '1', **env}); v = []
     for n in pags:
         try:
             with open(f'{sal}_p{n}.ppm', 'rb') as g: d = g.read()
@@ -468,9 +497,11 @@ print(f'{"ruta":12s}{"PDF":24s}{"salta":>7s}{"reserva":>9s}{"sin ruta":>10s}{"Mu
 with tempfile.TemporaryDirectory() as t:
     for ruta, nombre, datos, salta, k in CASOS:
         if A.rutas and ruta not in A.rutas: continue
-        f = f'{t}/{ruta}-{nombre}.pdf'; open(f, 'wb').write(datos); pg = k.get('paginas', [1]); q = []
+        f = f'{t}/{ruta}-{nombre}.pdf'; open(f, 'wb').write(datos); pg = k.get('paginas', [1]); q = []; SEGUNDOS = k.get('segundos', 120) * (4 if A.memoria else 1); TAM = k.get('lado', LADO)
         if A.guarda: os.makedirs(AQUI + '/rotos', exist_ok=True); open(f'{AQUI}/rotos/{ruta}-{nombre}.pdf', 'wb').write(datos)
-        x, e, rc = dibuja(f, t + '/x', pg); si = bool(re.search(SALTA.get(ruta, '$^'), e, re.M)); res = 'a la reserva' in e
+        try: x, e, rc = dibuja(f, t + '/x', pg)
+        except subprocess.TimeoutExpired: mal += 1; print(f'{ruta:12s}{nombre:24s}  no acaba en {SEGUNDOS} s', flush=True); continue
+        si = bool(re.search(SALTA.get(ruta, '$^'), e, re.M)); res = 'a la reserva' in e
         if rc < 0: q.append(f'cae con la señal {-rc}')
         if A.memoria: e += dibuja(f, t + '/y', pg, MOTOR_SIN=ruta)[1] if ruta in APAGABLE else ''
         if 'Sanitizer' in e or 'runtime error' in e: q.append('avisa: ' + next(l for l in e.splitlines() if 'Sanitizer' in l or 'runtime error' in l))
