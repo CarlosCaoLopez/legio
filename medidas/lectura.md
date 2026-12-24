@@ -32,3 +32,12 @@ Total de la página a 1008 px con `banco/tiempos.py`: 11 tomas alternadas, un pr
 | 16, tercera (carga 3,0) | 771,0 / 782,5 | 748,5 / 753,8 | 1,04× |
 
 Las dos primeras tandas con 16 hilos salieron mal: buen mínimo y mala mediana. Toma a toma, en otras dos tandas de 11, no volvió a pasar (784,5 → 754,3 y 786,3 → 762,8) y «leer» bajó en las once, de 349 a 317. No sé qué frenó aquellas.
+
+### Descartar comienzos falsos de 44 en 44 bits
+
+Para inflar por trozos hay que encontrar dónde empieza un bloque, y se miraba bit a bit. Ahora las condiciones sencillas se miran a la vez en 44 posiciones, y a las que quedan se les suman los largos del primer código con una tabla: solo 1 de cada 84 llega a leer la cabecera entera. Es un filtro de sugerencias: si se equivocara, se perdería un comienzo y no la corrección, porque los trozos tienen que coser igual. Contra mirar una a una 32,5 millones de posiciones, no se pierde ninguno de los 941 comienzos.
+
+| hilos | antes | después | |
+|---|---|---|---|
+| 8, 21 tomas | 824,5 / 829,0 | 796,2 / 804,3 | 1,03× |
+| 16, 21 tomas | 743,1 / 749,5 | 729,6 / 734,6 | 1,02× |

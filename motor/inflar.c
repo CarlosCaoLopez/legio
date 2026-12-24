@@ -217,7 +217,7 @@ int64_t inflar_serie(const uint8_t *z, size_t n, uint8_t *sal, size_t cap) {
 typedef struct { uint64_t ini; atomic_int visto; int hay; } Trozo;   // visto: 0 sin buscar, 1 buscando, 2 ya
 // El testigo pasa de trozo en trozo por la cadena: a quién le toca, qué posición de la salida es la suya y los 32 KB de antes.
 typedef struct { _Alignas(64) atomic_int toca; uint64_t pos; uint8_t ven[VEN]; } Testigo;
-typedef struct { Ent e; Trozo *t; int n; uint64_t nominal, paso, tope; Destino d; void *ctx; uint8_t *mem; Tablas *tab; Sal *s; uint8_t **buf, **tr; atomic_int mal; Testigo w; } Obra;
+typedef struct { Ent e; Trozo *t; int n; uint64_t nominal, paso, tope; Destino d; void *ctx; uint8_t *mem; Tablas *tab; Sal *s; uint8_t **buf, **tr; atomic_int mal; uint16_t kraft[4096]; Testigo w; } Obra;
 enum { NADIE = INT32_MAX };
 
 static void espera(int *k) {
@@ -229,17 +229,29 @@ static void espera(int *k) {
     if (++*k > 4096) { sched_yield(); *k = 0; }
 }
 static uint64_t desde(const Obra *o, int i) { return o->nominal + (uint64_t)i * o->paso; }
+// Lo primero que mira cabecera(): los largos del código de códigos, de 3 bits, tienen que dar un código completo. Aquí, sumando 2^(7 - largo) de cuatro
+// en cuatro con una tabla: casi todos los comienzos falsos caen aquí, y así cuestan unas pocas lecturas. `v`: cuántos hay (4 bits) y los largos.
+static void kraft4(uint16_t *k) { for (unsigned i = 0; i < 4096; i++) { k[i] = 0; for (unsigned j = 0; j < 12; j += 3) { const unsigned l = i >> j & 7; k[i] = (uint16_t)(k[i] + (l ? 128 >> l : 0)); } } }
+EN_LINEA int puede(uint64_t v, const uint16_t *k) {
+    const unsigned n = 3 * ((unsigned)(v & 15) + 4); v = v >> 4 & ((UINT64_C(1) << (n < 51 ? n : 51)) - 1);   // de 18 y 19 largos solo llegan enteros 17
+    const unsigned s = k[v & 4095] + k[v >> 12 & 4095] + k[v >> 24 & 4095] + k[v >> 36 & 4095] + k[v >> 48];
+    return n <= 51 ? s == 128 : s <= 128;
+}
 static void busca(Obra *o, int i, Tablas *tb) {           // la hace quien antes la necesite; los demás esperan a que acabe
     Trozo *t = &o->t[i]; int libre = 0, k = 0;
     if (atomic_load_explicit(&t->visto, memory_order_acquire) == 2) return;
     if (!atomic_compare_exchange_strong(&t->visto, &libre, 1)) { while (atomic_load_explicit(&t->visto, memory_order_acquire) != 2) espera(&k); return; }
     const uint64_t a = desde(o, i), b = a + o->paso < o->e.bits ? a + o->paso : o->e.bits;
-    for (uint64_t p = a; p < b; p++) {
+    enum { DE_UNA = 44 };                                 // posiciones que se miran a la vez: mira() da 57 bits y cada una necesita 13
+    for (uint64_t p = a; p < b && !t->hay; p += DE_UNA) {
         const uint64_t v = mira(&o->e, p);
-        if ((v & 7) != 4) continue;                       // no es el último y es dinámico
-        if (((v >> 3) & 31) > 29 || ((v >> 8) & 31) > 29) continue;
-        uint64_t q = p + 3;
-        if (cabecera(&o->e, &q, tb, 1)) { t->ini = p; t->hay = 1; break; }
+        // Empieza por 0, 0, 1 (no es el último y es dinámico), y ninguno de los dos números de 5 bits que siguen es 30 ni 31.
+        uint64_t m = ~v & ~(v >> 1) & v >> 2 & ~(v >> 4 & v >> 5 & v >> 6 & v >> 7) & ~(v >> 9 & v >> 10 & v >> 11 & v >> 12) & ((UINT64_C(1) << DE_UNA) - 1);
+        for (; m; m &= m - 1) {
+            uint64_t q = p + (uint64_t)__builtin_ctzll(m); if (q >= b) break;
+            if (!puede(mira(&o->e, q + 13), o->kraft)) continue;
+            q += 3; if (cabecera(&o->e, &q, tb, 1)) { t->ini = p + (uint64_t)__builtin_ctzll(m); t->hay = 1; break; }
+        }
     }
     atomic_store_explicit(&t->visto, 2, memory_order_release);
 }
@@ -286,7 +298,7 @@ mal: atomic_store(&o->mal, 1);
 static int64_t obra(const uint8_t *z, size_t n, uint8_t *mem, Destino d, void *ctx, uint64_t tope, size_t bytes) {
     const int nh = hilos_cuantos(); const uint64_t p = principio(z, n), bits = (uint64_t)n * 8; if (p >= bits) return -1;
     Obra *o = aligned_alloc(64, (sizeof *o + 63) & ~(size_t)63); if (!o) return -1;
-    memset(o, 0, sizeof *o); o->e = (Ent){z, bits}; o->nominal = p; o->paso = (uint64_t)bytes * 8; o->tope = tope; o->d = d; o->ctx = ctx; o->mem = mem;
+    memset(o, 0, sizeof *o); o->e = (Ent){z, bits}; o->nominal = p; o->paso = (uint64_t)bytes * 8; o->tope = tope; o->d = d; o->ctx = ctx; o->mem = mem; kraft4(o->kraft);
     const uint64_t nt = (bits - p + o->paso - 1) / o->paso; int64_t r = -1;
     if (nt < NADIE) {
         o->n = (int)nt; o->t = calloc((size_t)nt, sizeof(Trozo)); o->tab = malloc((size_t)nh * sizeof(Tablas)); o->s = calloc((size_t)nh, sizeof(Sal)); o->buf = calloc((size_t)nh, sizeof *o->buf); o->tr = calloc((size_t)nh, sizeof *o->tr);
