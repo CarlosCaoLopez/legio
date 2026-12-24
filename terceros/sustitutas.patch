@@ -1,0 +1,61 @@
+--- a/source/pdf/pdf-font.c
++++ b/source/pdf/pdf-font.c
+@@ -335,6 +335,25 @@
+ 	return -1;
+ }
+ 
++/* Some producers name the glyphs of an embedded TrueType font after their index: g123, gid123, glyph123. */
++static int glyph_from_index_name(FT_Face face, const char *name)
++{
++	int gid = 0;
++	if (!strncmp(name, "glyph", 5)) name += 5;
++	else if (!strncmp(name, "gid", 3)) name += 3;
++	else if (name[0] == 'g') name += 1;
++	else return 0;
++	if (*name == 0)
++		return 0;
++	for (; *name; name++)
++	{
++		if (*name < '0' || *name > '9' || gid > 65535)
++			return 0;
++		gid = gid * 10 + *name - '0';
++	}
++	return gid < face->num_glyphs ? gid : 0;
++}
++
+ static int ft_find_glyph_by_unicode_name(FT_Face face, const char *name)
+ {
+ 	int unicode, glyph;
+@@ -499,6 +518,12 @@
+ 	if (strstr(fontname, "Oblique"))
+ 		italic = 1;
+ 
++	/* The name of a standard font says more than its flags */
++	if (!strncmp(pdf_clean_font_name(fontname), "Times-", 6))
++		serif = 1;
++	if (!strncmp(pdf_clean_font_name(fontname), "Courier", 7))
++		mono = 1;
++
+ 	if (fontdesc->flags & PDF_FD_FIXED_PITCH)
+ 		mono = 1;
+ 	if (fontdesc->flags & PDF_FD_SERIF)
+@@ -970,6 +995,8 @@
+ 					if (estrings[i])
+ 					{
+ 						glyph = ft_find_glyph_by_unicode_name(face, estrings[i]);
++						if (glyph <= 0 && fontdesc->is_embedded)
++							glyph = glyph_from_index_name(face, estrings[i]);
+ 						if (glyph > 0)
+ 							etable[i] = glyph;
+ 					}
+@@ -1501,8 +1528,9 @@
+ 	}
+ 	else
+ 	{
++		/* Our builtin fonts have the metrics of the standard ones: no need for a system font */
+ 		if (!iscidfont && fontname != pdf_clean_font_name(fontname))
+-			pdf_load_builtin_font(ctx, fontdesc, fontname, 1);
++			pdf_load_builtin_font(ctx, fontdesc, fontname, 0);
+ 		else
+ 			pdf_load_system_font(ctx, fontdesc, fontname, collection);
+ 	}

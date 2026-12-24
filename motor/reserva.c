@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 CarlosCaoLopez
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "comun.h"
+#include "fuentes.h"
 #include "reserva.h"
 #include <errno.h>
 #include <pthread.h>
@@ -42,7 +43,7 @@ fz_context *reserva_contexto(void) {
     static fz_locks_context lo = {NULL, cierra, abre};
     for (int i = 0; i < FZ_LOCK_MAX; i++) pthread_mutex_init(&cerr[i], NULL);
     base = fz_new_context(&al, &lo, FZ_STORE_DEFAULT);
-    if (base) fz_register_document_handlers(base);
+    if (base) { fz_register_document_handlers(base); fuentes_del_sistema(base); }
     return base;
 }
 void reserva_suelta(void) { for (int i = 0; i < MAX_CTX; i++) { fz_drop_context(copia[i]); copia[i] = NULL; } fz_drop_context(base); base = NULL; }
