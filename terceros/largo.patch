@@ -1,0 +1,30 @@
+--- a/source/fitz/filter-basic.c
++++ b/source/fitz/filter-basic.c
+@@ -183,6 +183,7 @@
+ 	size_t extras, size;
+ 	int64_t offset;
+ 	int warned;
++	int done;
+ 	unsigned char buffer[4096];
+ };
+ 
+@@ -193,6 +194,8 @@
+ 	size_t n, nbytes_in_buffer, size;
+ 	unsigned char *rp;
+ 
++	if (state->done)
++		return EOF;
+ 	if (state->remain == 0)
+ 		goto look_for_endstream;
+ 
+@@ -261,7 +264,9 @@
+ 		if (rp > state->buffer && rp[-1] == '\n') --rp;
+ 		if (rp > state->buffer && rp[-1] == '\r') --rp;
+ 		n = rp - state->buffer;
+-		stm->eof = 1; /* We're done, don't call us again! */
++		/* Do not set stm->eof yet: fz_available would hide the bytes that we are
++		 * about to return from a reader that does not take them all at once. */
++		state->done = 1;
+ 	}
+ 	else if (nbytes_in_buffer > 11) /* 11 covers enough data to detect "\r?\n?endstream" */
+ 		n = nbytes_in_buffer - 11; /* no endstream, but there is more data */
