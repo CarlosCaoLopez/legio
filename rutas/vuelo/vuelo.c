@@ -119,7 +119,7 @@ typedef struct { int n; float c[3]; } Color;              // el de relleno. n: c
 typedef struct { Mat m; Color k; double w; Letra t; const Fuente *f; double cuerpo; } Estado;   // m y t, supuestos hasta que algo los cambie; w: grosor de trazo, -1 si no se sabe; f: NULL si no se sabe
 typedef struct Cocinero {
     _Alignas(LINEA_CACHE) Estado e, pila[PILA]; int np_, perdido;   // perdido: más `q` de los que caben, o algo que no se entiende
-    size_t lo, ln;                                        // hasta aquí está mirado y encogido
+    size_t lo, ln; int cola;                              // hasta aquí está mirado y encogido; cola: cuántas órdenes se dejaron sin mirar detrás
     int path, bt, ajeno; uint8_t c[ORDENES]; Pt p[PUNTOS]; size_t nc, np, po, pn;   // po, pn: dónde empieza en el tramo el path, o el BT
     // ajeno: no se ha visto ni un path en este segmento, así que `path` no se sabe. Un BT hace suponer que no lo había: quien ejecuta lo comprueba
     Mat tm, tlm; size_t mo0; uint8_t tf[64]; size_t ntf; Fuente const *uf; double uc;   // mo0: las motas que había antes de este BT; tf, uf, uc: el último Tf que se leyó
@@ -207,10 +207,12 @@ static int cocido(Cocinero *C, Tramo *r, size_t mas, int texto, size_t io, size_
 }
 static void cuece(void *ctx, Tramo *r, int nuevo, int hilo) {
     Vuelo *V = ctx; Cocinero *C = &V->k[hilo]; Estado *E = &C->e;
-    if (nuevo) { C->lo = C->ln = 0; C->racha = 0; if (C->path) C->path = NO_SIRVE; if (C->bt) C->bt = NO_SIRVE; if (C->heb >= 0) C->heb = AUN_NO; }
+    if (nuevo) { C->lo = C->ln = 0; C->racha = 0; if (C->path || C->cola) C->path = NO_SIRVE; C->cola = 0; if (C->bt) C->bt = NO_SIRVE; if (C->heb >= 0) C->heb = AUN_NO; }
     if (nuevo > 1) { *E = (Estado){.m = V->m, .t = V->t, .w = -1}; C->np_ = C->perdido = 0; C->path = C->bt = NO_SIRVE; C->ajeno = 1; C->subs = 0; C->heb = AUN_NO; }   // no se sabe qué había a medias
     if (nuevo > 2) { E->m = V->m0; E->t = (Letra){.tz = 1}; C->path = C->bt = NO_HAY; C->ajeno = 0; }   // el principio de todo
-    const size_t fin = r->no; Orden *const o = r->o; double *const num = r->num; size_t io = C->lo, in = C->ln, so = io, sn = in;
+    // Un `m`, o `m l`, al final espera: si detrás viene una S, el lector puede cambiar los tres por un punto (punto_visto), y no han de haberse movido.
+    const int cola = r->no > C->lo && r->o[r->no - 1].op == O_m ? 1 : r->no > C->lo + 1 && r->o[r->no - 1].op == O_l && r->o[r->no - 2].op == O_m ? 2 : 0;
+    const size_t fin = r->no - (size_t)cola; Orden *const o = r->o; double *const num = r->num; size_t io = C->lo, in = C->ln, so = io, sn = in;
     int path = C->path; size_t nc = C->nc, np = C->np; Mat m = E->m; Pt a = np ? C->p[np - 1] : (Pt){0, 0};
     #define PT(d, u, v_) aplica(&m, (u), (v_), &(d).x, &(d).y)
     #define SI(b) if (RARO(!(b))) { path = NO_SIRVE; break; }
@@ -219,7 +221,7 @@ static void cuece(void *ctx, Tramo *r, int nuevo, int hilo) {
         if (x.op != O_NADA && x.op <= O_bx) C->ajeno = 0;
         if (x.op != O_NADA && x.op <= O_re) {
             if (path == NO_SIRVE && (x.op == O_m || x.op == O_re)) {
-                Pt q[VERTICES]; size_t n, nums; const size_t k = cerrado(o + io, fin - io, v, &m, q, &n, &nums);
+                Pt q[VERTICES]; size_t n, nums; const size_t k = cerrado(o + io, r->no - io, v, &m, q, &n, &nums);
                 if (k && ++C->subs > MINIMO && C->heb != NUNCA && (C->heb >= 0 || (C->heb = empieza(V, C, r, &m)) >= 0) && hebra_pon(&r->he[C->heb].ma, q, n, &C->mk)) {
                     if (!r->he[C->heb].subs++) { num[sn++] = C->heb; o[so++] = (Orden){O_HEBRAS, 0, 1}; }   // cabe: lo que se quita es más
                     io += k - 1; in += nums; continue;
@@ -285,10 +287,12 @@ static void cuece(void *ctx, Tramo *r, int nuevo, int hilo) {
             }
             if (x.op != O_BT && x.op != O_ET && x.op != O_Tf && x.op != O_Td && x.op != O_Tm && x.op != O_Tj && x.op != O_TJ && C->bt) C->bt = NO_SIRVE;
         }
-        if (so != io) { o[so] = x; memmove(num + sn, v, nv * sizeof *num); }
+        if (so != io || sn != in) { o[so] = x; memmove(num + sn, v, nv * sizeof *num); }
         so++; sn += nv; in += nv;
     }
-    C->path = path; C->nc = nc; C->np = np; r->no = C->lo = so; r->nn = C->ln = sn;
+    C->path = path; C->nc = nc; C->np = np; C->lo = so; C->ln = sn; C->cola = cola;
+    if (so != io || sn != in) { memmove(o + so, o + io, (size_t)cola * sizeof *o); memmove(num + sn, num + in, (r->nn - in) * sizeof *num); }
+    r->no = so + (size_t)cola; r->nn = sn + (r->nn - in);
 }
 
 // ---- con qué se empieza

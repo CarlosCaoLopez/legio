@@ -99,6 +99,7 @@ VUELO = {                                                 # y si la ruta tiene q
     'letras-estado-a-ratos': (gemas(cada=500, que=lambda i: f'.05 Tc {letra()} 0 Tc BT .03 Tw /F .1 Tf 5 5 Td (a b) Tj 0 Tw ET ', uno=letra), None), 'letras-invisibles': (gemas(cada=500, que=lambda i: f'3 Tr {letra()} 0 Tr ', uno=letra), None),
     'letras-vacias': (gemas(cada=3, que=lambda i: '/DeviceRGB cs BT ET 1 0 0 rg BT () Tj ET ', uno=letra), 1), 'letras-translucidas': (gemas(antes='/G gs', uno=letra), 1), 'letras-color-dentro': (gemas(cada=4, que=lambda i: f'BT /F .1 Tf {rgb()} {n()} {n()} Td (a) Tj ET ', uno=letra), 1),
     'letras-comillas': (gemas(cada=900, que=lambda i: "BT /F .1 Tf 5 5 Td .5 .3 (ab c) \" (d) ' ET ", uno=letra), None), 'letras-otra-fuente': (gemas(cada=900, que=lambda i: f'BT /H .1 Tf {n()} {n()} Td (ab) Tj ET ', uno=letra), 1),
+    'motas-y-puntos': (gemas(k=300, antes='4 w 1 J', uno=lambda: ''.join(rgb() + gema() for _ in range(40)) + ''.join(f'{(a := R.randrange(1000))} {(b := R.randrange(1000))} m {a} {b} l S\n' for _ in range(2000))), 1),   # el lector junta los puntos y quita sus órdenes
     'hebras': (hebras(fino), 1), 'hebras-re': (hebras(fino, k=1) [0:1] + [(' ' + fino + ''.join(re_() for _ in range(200000)) + 's').encode()], 1),
     'hebras-giradas': (hebras('.8 .6 -.6 .8 200 0 cm ' + fino), 2), 'hebras-y-otros': (hebras(fino, lambda: f'{n()} {n()} m {n()} {n()} l\n', lambda: f'{n()} {n()} m\n', lambda: f'{n()} {n()} m {n()} {n()} l {n()} {n()} {n()} {n()} {n()} {n()} c h\n'), 1),
     'hebras-sigue-tras-h': (hebras(fino, lambda: lazo() + f'{n()} {n()} l\n', lambda: re_() + f'{n()} {n()} l h\n'), 1), 'hebras-puntos': (hebras(fino, lambda: '5 5 m 5 5 l h 7 7 0 0 re\n'), 1),
@@ -128,7 +129,7 @@ def dibuja(f, sal, **e):
     g = [x for x in os.listdir(os.path.dirname(sal)) if x.startswith(os.path.basename(sal))]; b = None
     for x in g: x = os.path.join(os.path.dirname(sal), x); b = open(x, 'rb').read(); os.remove(x)
     t = r.stderr + r.stdout; q = f'señal {-r.returncode}' if r.returncode < 0 else 'avisa' if 'Sanitizer' in t or 'runtime error' in t else ''
-    return b, 'aguanta' if 'inflar y leer' in t else 'se retira', q, ' tajadas' in t, 2 if 'sin la ruta vuelo' in t else int('vuelo: ' in t)
+    return b, 'aguanta' if 'inflar y leer' in t else 'se retira', q, ' tajadas' in t, 2 if 'sin la ruta vuelo' in t else int('vuelo: ' in t), 'a la reserva' in t
 
 
 TODOS = [(k, pdf(v)) for k, v in CASOS.items()] + [(d, pdf(CASOS['cajas'], d)) for d in ('truncado', 'roto')]
@@ -147,6 +148,7 @@ with tempfile.TemporaryDirectory() as t:
             if nombre in TRAZOS and x[3] == (nombre in SIN): q.append(f'{h} hilos: ' + ('se parte y no debía' if x[3] else 'no se parte'))
             if x[2]: q.append(f'{h} hilos: {x[2]}')
             if x[0] != v[0]: q.append(f'{h} hilos: otro dibujo')
+            if x[5] and not v[5]: q.append(f'{h} hilos: acaba en la reserva')
         if nombre in VUELO:
             a, b = (np.frombuffer(z[0] or b'', np.uint8).astype(int) for z in (v, dibuja(f, t + '/y', MOTOR_CORRIDO='1', MOTOR_SIN='vuelo', MOTOR_HILOS='3')))
             como.add(('sin vuelo', 'en vuelo', 'repite')[x[4]])
