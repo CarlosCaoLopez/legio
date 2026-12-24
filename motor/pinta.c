@@ -95,6 +95,7 @@ static void cubre(Taller *T, const Geo *g, Zona z, float *cob, int paso) {
         for (int y = 0; y < h; y++) { const float *s = g->cob + (size_t)(z.y0 + y - (int)g->y0) * (size_t)g->cw + (z.x0 - (int)g->x0); for (int x = 0; x < w; x++) cob[y * paso + x] = s[x] * g->factor; }
         return;
     }
+    if (g->tipo == G_MOTAS) { for (int y = 0; y < h; y++) memset(cob + (size_t)y * (size_t)paso, 0, (size_t)w * sizeof(float)); return; }   // las pinta banda(), una a una
     memset(T->acu, 0, (size_t)pa * (size_t)h * sizeof(float));
     if (g->tipo == G_CAJAS) {
         const Caja *c = cajas_de(g);
@@ -352,13 +353,33 @@ static Zona visible(const Geo *g, Zona z, int *llena) {
 }
 // Piezas seguidas del mismo color y con el mismo recorte. Mezclarlas de una en una deja ver el fondo en las juntas (a + b - ab); si en el
 // píxel no suman más de 1, no se pisan y lo exacto es la suma. Si se pisan, lo mismo que mezclarlas en orden: 1 - prod(1 - a).
-static int casan(const Dib *a, const Dib *b) { return a->pint < 0 && b->pint < 0 && !a->modo && !b->modo && a->clip == b->clip && a->masc == b->masc && !memcmp(a->rgb, b->rgb, 12); }
-static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t *ix, size_t n, uint32_t desde) {
-    const Lista *L = o->L; const int w = L->w, h = B.y1 - B.y0; const Dib *d0 = &L->d.v[ix[0]]; size_t k = 0; int y0 = B.y1, y1 = B.y0, x0 = w, x1 = 0; Zona Z = B; (void)desde;
+// Los dibujos de una banda, en orden; un G_MOTAS se va dando mota a mota.
+typedef struct { const Dib *d; const Mota *m; const float *rgb; uint32_t i; } Pieza;   // m: NULL si es el dibujo entero
+typedef struct { const Lista *L; const uint32_t *ix; size_t n, j, k; uint32_t desde; int y0, y1; } Fila;
+EN_LINEA int saca(Fila *F, Pieza *p) {
+    for (; F->j < F->n; F->j++) {
+        const uint32_t i = F->ix[F->j]; if (i < F->desde) continue;
+        const Dib *d = &F->L->d.v[i]; const Geo *g = geo_de(F->L, d); if (g->tipo != G_MOTAS) { *p = (Pieza){d, NULL, d->rgb, i}; F->j++; return 1; }
+        const Mota *v = g->v; const float a = (float)F->y0, b = (float)F->y1; const int y0 = F->y0, y1 = F->y1;
+        for (size_t k = F->k; k < g->n; k++) {
+            if (!(k & 63) && g->filas) { while (k < g->n && (g->filas[k / 64 * 2] >= b || g->filas[k / 64 * 2 + 1] <= a)) k += 64; if (k >= g->n) break; }
+            if (v[k].y >= y1 || v[k].y + v[k].h <= y0) continue;
+            *p = (Pieza){d, &v[k], v[k].rgb, i}; F->k = k + 1; return 1;
+        }
+        F->k = 0;
+    }
+    return 0;
+}
+EN_LINEA int casan(const Pieza *p, const Pieza *q) { const Dib *a = p->d, *b = q->d; return !memcmp(p->rgb, q->rgb, 12) && (a == b || (b->pint < 0 && a->clip == b->clip && a->masc == b->masc)) && a->pint < 0 && !a->modo && !b->modo; }
+static Zona zona_mota(const Mota *m) { return (Zona){m->x, m->y, m->x + m->w, m->y + m->h}; }
+static void cubre_mota(const Mota *m, Zona z, float *cob, int paso) { for (int y = z.y0; y < z.y1; y++) for (int x = z.x0; x < z.x1; x++) cob[(y - z.y0) * paso + x - z.x0] = m->c[2 * (y - m->y) + x - m->x]; }
+// Pinta juntas `u`, `*p`, que casa con ella, y las que sigan casando. Deja en *p la siguiente y devuelve si la hay.
+static int juntas(const Obra *o, Taller *T, float *lz, Zona B, Fila *F, const Pieza *u, Pieza *p) {
+    const Lista *L = o->L; const int w = L->w, h = B.y1 - B.y0; const Pieza p0 = *u, *k = &p0; const Dib *d0 = p0.d; int hay = 1; int y0 = B.y1, y1 = B.y0, x0 = w, x1 = 0; Zona Z = B;
     const Nivel *r = entra(T, L, lz, d0->clip, B); if (r) { Z.x0 = r->x0; Z.x1 = r->x1; }
-    for (; k < n && casan(d0, &L->d.v[ix[k]]); k++) {
-        const Dib *d = &L->d.v[ix[k]]; const Geo *g = geo_de(L, d); int ll; const Zona z = visible(g, corta(zona_de(g, w, L->h), Z), &ll); if (vacia(z)) continue;
-        Geo q = *g; q.factor = 1; const float f = g->factor * d->alfa; cubre(T, &q, z, T->cob, w);
+    for (; hay && casan(&p0, k); hay = k == p ? saca(F, p) : 1, k = p) {
+        const Dib *d = k->d; const Geo *g = geo_de(L, d); int ll; const Zona z = k->m ? corta(zona_mota(k->m), Z) : visible(g, corta(zona_de(g, w, L->h), Z), &ll); if (vacia(z)) continue;
+        const float f = g->factor * d->alfa; if (k->m) cubre_mota(k->m, z, T->cob, w); else { Geo q = *g; q.factor = 1; cubre(T, &q, z, T->cob, w); }
         // se estrena lo que falte de la caja sucia
         const int nx0 = imin(x0, z.x0), nx1 = imax(x1, z.x1), ny0 = imin(y0, z.y0), ny1 = imax(y1, z.y1);
         for (int y = ny0; y < ny1; y++) { const int nueva = y < y0 || y >= y1; for (int m = 0; m < 2; m++) { const int a = m ? (nueva ? nx1 : x1) : nx0, b = m ? nx1 : (nueva ? nx1 : x0); float *S = T->sum + (y - B.y0) * w, *C = T->tot + (y - B.y0) * w, *P = T->res + (y - B.y0) * w; for (int x = a; x < b; x++) { S[x] = 0; C[x] = 0; P[x] = 1; } } }
@@ -371,9 +392,26 @@ static size_t juntas(const Obra *o, Taller *T, float *lz, Zona B, const uint32_t
         for (int x = x0; x < x1; x++) c[x - x0] = C[x] <= 1.002f ? (S[x] < 1 ? S[x] : 1) : 1 - P[x];
         if (r && T->listo) { const float *q = T->sop + (y - B.y0) * w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; }
         if (d0->masc >= 0) { const float *q = L->m.v[d0->masc].p; if (q) { q += (size_t)y * (size_t)w; for (int x = x0; x < x1; x++) c[x - x0] *= q[x]; } }
-        if (x1 > x0) mezcla_lisa(T, lz, y - B.y0, x0, x1 - x0, c, d0->rgb, 1, ix[0]);
+        if (x1 > x0) mezcla_lisa(T, lz, y - B.y0, x0, x1 - x0, c, p0.rgb, 1, p0.i);
     }
-    return k;
+    return hay;
+}
+// Una mota suelta. Con color liso, mezcla normal y nada que la tape, sus cuatro píxeles directamente: la misma cuenta que mezcla().
+static void pinta_mota(Taller *T, float *lz, Zona B, Zona z, const Pieza *p, const float *masc, int recorta) {
+    const Mota *m = p->m; const Dib *d = p->d; const int w = T->w;
+    z = corta(z, zona_mota(m)); if (vacia(z)) return;
+    for (int y = z.y0; y < z.y1; y++) {
+        float c[2]; const int f = y - B.y0, n = z.x1 - z.x0; for (int k = 0; k < n; k++) c[k] = m->c[2 * (y - m->y) + z.x0 + k - m->x];
+        if (recorta) for (int k = 0; k < n; k++) c[k] *= T->sop[f * w + z.x0 + k];
+        if (masc) for (int k = 0; k < n; k++) c[k] *= masc[(size_t)y * (size_t)w + (size_t)(z.x0 + k)];
+        if (d->modo || !T->est) { estrena(T, f, z.x0, z.x1); mezcla(lz + ((ptrdiff_t)f * w + z.x0) * 4, c, n, m->rgb, NULL, d->alfa, d->modo); continue; }
+        uint32_t *e = T->est + f * por_fila(w);
+        for (int k = 0; k < n; k++) {
+            const int x = z.x0 + k; if (!(c[k] > 0)) continue;
+            if (RARO(e[x / BQ] != MIXTO)) estrena1(T, &e[x / BQ], f, x / BQ);
+            float *q = lz + ((ptrdiff_t)f * w + x) * 4; const float a = c[k] * d->alfa, t = 1 - a; q[0] = q[0] * t + m->rgb[0] * a; q[1] = q[1] * t + m->rgb[1] * a; q[2] = q[2] * t + m->rgb[2] * a; q[3] = q[3] * t + a;
+        }
+    }
 }
 EN_LINEA uint8_t byte_de(float v) { return (uint8_t)(int)(acota01(v) * 255.f + 0.5f); }
 static atomic_int sin_sitio;
@@ -392,11 +430,16 @@ static void banda(void *v, int b, int hilo) {
         idx = T->ix;
     }
     {
-        const size_t fin = todos;
-        for (size_t j = 0; j < fin; j++) {
-            if (idx[j] < desde) continue;
-            if (j + 1 < fin && casan(&L->d.v[idx[j]], &L->d.v[idx[j + 1]])) { j += juntas(o, T, lz, B, idx + j, fin - j, desde) - 1; continue; }
-            const Dib *d = &L->d.v[idx[j]]; const Geo *g = geo_de(L, d); Zona z = corta(zona_de(g, w, L->h), B);
+        Fila F = {L, idx, todos, 0, 0, desde, B.y0, B.y1}; Pieza p, sig; int hay = saca(&F, &p), haysig;
+        for (; hay; p = sig, hay = haysig) {
+            haysig = saca(&F, &sig);
+            if (haysig && casan(&p, &sig)) { haysig = juntas(o, T, lz, B, &F, &p, &sig); continue; }
+            const Dib *d = p.d;
+            if (p.m) {
+                const Nivel *r = entra(T, L, lz, d->clip, B); Zona z = B; if (r) { z.x0 = r->x0; z.x1 = r->x1; }
+                pinta_mota(T, lz, B, z, &p, d->masc >= 0 ? L->m.v[d->masc].p : NULL, r && T->listo); continue;
+            }
+            const Geo *g = geo_de(L, d); Zona z = corta(zona_de(g, w, L->h), B);
             if (vacia(z)) continue;
             const Nivel *r = entra(T, L, lz, d->clip, B); if (r) { z.x0 = imax(z.x0, r->x0); z.x1 = imin(z.x1, r->x1); if (vacia(z)) continue; }
             int ll; z = visible(g, z, &ll); if (vacia(z)) continue;
@@ -404,7 +447,7 @@ static void banda(void *v, int b, int hilo) {
             if (cp) { z = corta(z, (Zona){cp->x0, cp->y0, cp->x0 + cp->w, cp->y0 + cp->h}); if (vacia(z) || !cp->p) continue; }
             if (ll && !(r && T->listo) && T->est && d->alfa >= 1 && !d->modo && d->masc < 0 && d->pint < 0) {         // tapa toda la zona: no hace falta calcular su cobertura
                 for (int x = 0; x < z.x1 - z.x0; x++) T->cob[x] = 1;
-                for (int y = z.y0; y < z.y1; y++) mezcla_lisa(T, lz, y - B.y0, z.x0, z.x1 - z.x0, T->cob, d->rgb, 1, idx[j]);
+                for (int y = z.y0; y < z.y1; y++) mezcla_lisa(T, lz, y - B.y0, z.x0, z.x1 - z.x0, T->cob, d->rgb, 1, p.i);
                 continue;
             }
             cubre(T, g, z, T->cob, w);
@@ -412,7 +455,7 @@ static void banda(void *v, int b, int hilo) {
                 float *c = T->cob + (y - z.y0) * w; const int n1 = z.x1 - z.x0;
                 if (r && T->listo) { const float *q = T->sop + (y - B.y0) * w + z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; }
                 if (d->masc >= 0) { const float *q = L->m.v[d->masc].p; if (q) { q += (size_t)y * (size_t)w + (size_t)z.x0; for (int x = 0; x < n1; x++) c[x] *= q[x]; } }
-                if (!cp && !d->modo) { mezcla_lisa(T, lz, y - B.y0, z.x0, n1, c, d->rgb, d->alfa, idx[j]); continue; }
+                if (!cp && !d->modo) { mezcla_lisa(T, lz, y - B.y0, z.x0, n1, c, d->rgb, d->alfa, p.i); continue; }
                 estrena(T, y - B.y0, z.x0, z.x1);
                 mezcla(lz + ((ptrdiff_t)(y - B.y0) * w + z.x0) * 4, c, n1, d->rgb, cp ? cp->p + ((size_t)(y - cp->y0) * (size_t)cp->w + (size_t)(z.x0 - cp->x0)) * 4 : NULL, d->alfa, d->modo);
             }

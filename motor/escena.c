@@ -60,6 +60,19 @@ const uint8_t *bytes_flujo(Motor *M, pdf_obj *o, size_t *n) {
 }
 // Si algún flujo es grande, se leen todos según se inflan, sin escribir el texto entero. 0: que siga el camino normal.
 static size_t corrido(void) { const char *s = getenv("MOTOR_CORRIDO"); return s ? (size_t)strtoull(s, NULL, 10) : (size_t)4 << 20; }   // desde cuántos bytes comprimidos; la variable es para las pruebas
+static int principio(Motor *M, const Parte *p, int k) {   // los primeros 64 KB de texto, a la ruta vuelo
+    enum { MIRA = 1 << 16 }; fz_context *ctx = M->ctx; uint8_t *t = pide(&M->M, MIRA + 64); size_t n = 0; fz_stream *z = NULL, *s = NULL; fz_var(z); fz_var(s);
+    for (int i = 0; i < k && n < MIRA; i++) {
+        if (!p[i].z) { const size_t m = p[i].n < MIRA - n ? p[i].n : MIRA - n; if (m) memcpy(t + n, p[i].p, m); n += m; }
+        else {
+            fz_try(ctx) { s = fz_open_memory(ctx, p[i].p, p[i].n); z = fz_open_flated(ctx, s, 15); n += fz_read(ctx, z, t + n, MIRA - n); }
+            fz_always(ctx) { fz_drop_stream(ctx, z); fz_drop_stream(ctx, s); z = s = NULL; }
+            fz_catch(ctx) { fz_ignore_error(ctx); return 0; }
+        }
+        if (n < MIRA) t[n++] = '\n';
+    }
+    memset(t + n, 0, 64); return vuelo_mira(M->vuelo, t, n);
+}
 static int de_corrido(Motor *M, pdf_obj *o, struct Leido *L) {
     fz_context *ctx = M->ctx; if (!(M->rutas & R_CORRIDO)) return 0;
     const size_t gordo = corrido();
@@ -72,7 +85,8 @@ static int de_corrido(Motor *M, pdf_obj *o, struct Leido *L) {
         if (pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= gordo) p[i] = (Parte){z, nz, 1};
         else { p[i].z = 0; p[i].p = bytes_flujo(M, f, &p[i].n); }
     }
-    const int64_t r = lee_partes(p, k, UINT64_C(4) << 30, &L->l, &L->suelta); if (r < 0) return 0;
+    Cocina co; const int cuece = M->cuece && M->vuelo && principio(M, p, k) && (co = vuelo_cocina(M->vuelo), 1);
+    const int64_t r = lee_partes(p, k, UINT64_C(4) << 30, &L->l, &L->suelta, cuece ? &co : NULL); if (r < 0) return 0;
     L->ns = r; cronica("  inflar y leer %.1f MB: %.1f ms, %zu órdenes", (double)L->l.n / 1e6, (ahora_s() - t) * 1e3, L->l.ops); return 1;
 }
 // Los flujos pequeños de una lista, inflados a la vez. Al que no quepa en lo previsto o no cuadre lo inflará MuPDF, que además lo repara.
@@ -570,8 +584,20 @@ static Fuente *fuente_de(Int *I, const char *nom) {
 enum { LETRAS = 1 << 20 };
 static uint8_t *letras(Int *I) { return I->let ? I->let : (I->let = pide(&I->M->M, LETRAS)); }   // solo si hay texto: en 16 hilos, estrenarlo siempre cuesta 3 ms
 static void punto(Int *I, double x, double y, Pt *p) { aplica(&I->g.m, x, y, &p->x, &p->y); }
+static void motas(Int *I, const Mota *q, size_t n) {
+    Geo g = {.tipo = G_MOTAS, .factor = 1, .n = n, .v = q}; float *f = n > 64 ? pide(&I->M->M, (n + 63) / 64 * 8) : NULL; int x0 = INT32_MAX, y0 = INT32_MAX, x1 = 0, y1 = 0;
+    for (size_t a = 0; a < n; a += 64) {
+        int ya = INT32_MAX, yb = 0; for (size_t i = a; i < n && i < a + 64; i++) { x0 = imin(x0, q[i].x); x1 = imax(x1, q[i].x + q[i].w); ya = imin(ya, q[i].y); yb = imax(yb, q[i].y + q[i].h); }
+        if (f) { f[a / 64 * 2] = (float)ya; f[a / 64 * 2 + 1] = (float)yb; }
+        y0 = imin(y0, ya); y1 = imax(y1, yb);
+    }
+    g.filas = f; g.x0 = (float)x0; g.y0 = (float)y0; g.x1 = (float)x1; g.y1 = (float)y1; const uint8_t cs = I->g.cs[0]; I->g.cs[0] = 3; dibuja(I, &g, 0); I->g.cs[0] = cs;
+}
 static void acaba(Int *I, int rel, int tra, int parimpar) {
     Geo g; int hay = -1;
+    if (rel && !tra && !I->recorte && !I->L->celda && I->g.cs[0] != 9 && (I->M->rutas & R_VUELO) && I->L->w <= INT16_MAX && I->L->h <= INT16_MAX) {   // lo mismo que hace el cocinero, o el dibujo dependería de los cortes
+        Mota *q, m; if (mota_de(I->c.v, I->c.n, I->p.v, I->L->w, I->L->h, &m)) { memcpy(m.rgb, I->g.rgb[0], 12); q = pide(&I->M->M, sizeof m); *q = m; motas(I, q, 1); I->c.n = I->p.n = 0; return; }
+    }
     if (rel) { const int ex = prolonga_path(I); hay = relleno(I, parimpar, &g); if (ex) { Pt *p = I->p.v; I->p.v = I->pb.v; I->pb.v = p; const size_t cap = I->p.cap; I->p.cap = I->pb.cap; I->pb.cap = cap; } if (hay) dibuja(I, &g, 0); }
     if (tra) { if (rel && (I->g.ca[1] < 1 || I->g.modo)) falla(&I->M->M, "relleno y trazo transparentes"); trazo(I); }
     if (I->recorte) {
@@ -842,6 +868,9 @@ static void ejecuta_(Int *I, Sitio de, Sitio a_) {        // las órdenes desde 
             case O_b: case O_bx: if (I->c.n) EMPUJA(&M->M, I->c) = 'h'; __attribute__((fallthrough));
             case O_B: case O_Bx: acaba(I, 1, 1, o.op == O_bx || o.op == O_Bx); break;
             case O_PUNTOS: { const float *p0 = pt; pt += 2 * (size_t)o.n; if (I->c.n) FALLA("puntos en medio de un path"); racha(I, p0, o.n); break; }
+            case O_MOTAS:
+                PIDE(8); if (I->c.n || !vuelo_vale(M->vuelo, I->L, g->m, v + 2)) { M->desdice = 1; FALLA("los trozos no empezaban con la matriz supuesta"); }
+                motas(I, T->mo + (size_t)v[0], (size_t)v[1]); break;
             case O_q: PIDE(0); if (I->pila.n > 100000) FALLA("demasiados q"); EMPUJA(&M->M, I->pila) = *g; break;
             case O_Q: PIDE(0); if (!I->pila.n) FALLA("Q de más"); *g = I->pila.v[--I->pila.n]; break;
             case O_cm: PIDE(6); g->m = por((Mat){v[0], v[1], v[2], v[3], v[4], v[5]}, g->m); break;
@@ -938,7 +967,7 @@ EN_LINEA void sigue(Sitio *s, const Orden *o) { s->io++; s->iv += o->txt ? 2 : o
 static int de_path(int op) { return op == O_m || op == O_l || op == O_c || op == O_v || op == O_y || op == O_h || op == O_re; }
 static void corta(void *c, int i, int h) {                // el primer sitio del tramo donde no parece haber un path ni un texto a medias
     Faena *F = c; const Tramo *T = &F->l->tr[i]; Sitio s = {i, 0, 0, 0}; (void)h;
-    while (s.io < T->no) { const Orden *o = &T->o[s.io]; sigue(&s, o); if (o->op == O_ET || (o->op >= O_n && o->op <= O_bx)) { F->corte[i] = s; return; } }
+    while (s.io < T->no) { const Orden *o = &T->o[s.io]; sigue(&s, o); if (o->op == O_ET || o->op == O_MOTAS || (o->op >= O_n && o->op <= O_bx)) { F->corte[i] = s; return; } }
     F->corte[i].it = -1;
 }
 static void resume_trozo(void *c, int i, int h) {
@@ -948,7 +977,7 @@ static void resume_trozo(void *c, int i, int h) {
         while (s.io < hasta) {
             const Orden *o = &T->o[s.io]; const Sitio aqui = s; sigue(&s, o);
             const int op = o->op; if (de_path(op)) { subs += op == O_m || op == O_re; continue; }
-            t->path = tras; tras = s; const int u = hueco_de(op); t->pinta += (op >= O_f && op <= O_bx) || op == O_Tj || op == O_TJ;
+            t->path = tras; tras = s; const int u = hueco_de(op); t->pinta += op == O_MOTAS || (op >= O_f && op <= O_bx) || op == O_Tj || op == O_TJ;
             if (u >= 0) {
                 if ((u == H_sc || u == H_SC) && o->txt) goto mal;                     // un patrón: lo busca MuPDF
                 n->h[u] = aqui; n->hay |= 1u << u; if (u == H_cs || u == H_CS) n->hay &= ~(1u << (u + 2));   // elegir espacio quita el color

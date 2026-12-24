@@ -12,7 +12,7 @@
 typedef struct { double x, y; } Pt;
 typedef struct { float x0, y0, x1, y1; } Seg;
 typedef struct { float x0, y0, x1, y1, dens; } Caja;      // rectángulo con su densidad de tinta
-enum { G_TODO, G_CAJAS, G_AREA, G_NOCERO, G_PARIMPAR, G_CIRCULO, G_PUNTOS, G_COB };
+enum { G_TODO, G_CAJAS, G_AREA, G_NOCERO, G_PARIMPAR, G_CIRCULO, G_PUNTOS, G_COB, G_MOTAS };
 typedef struct { const float *p; size_t n; } Racha;       // puntos sueltos en coordenadas de usuario
 typedef struct {
     uint8_t tipo; float factor;                           // la cobertura se multiplica por `factor` (guiones finísimos)
@@ -56,8 +56,9 @@ typedef struct Motor { Memoria M; fz_context *ctx; pdf_document *doc; const uint
     VEC(struct Coste { int num; double c; }) costes;
     VEC(struct FunG { int num; Funcion *f; }) funs;
     struct Motor *fijo;                                   // lo que sirve para otras páginas del documento (los formularios ya leídos), o NULL
+    struct Vuelo *vuelo; int cuece, desdice;              // vuelo: con qué se cocina el contenido de la página, o NULL; cuece: ahora, al leer; desdice: lo supuesto no era, hay que repetir sin ello
     double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
-enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_CORRIDO = 256, R_TINTA = 512, R_TODAS = 1023 };
+enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_CORRIDO = 256, R_TINTA = 512, R_VUELO = 1024, R_TODAS = 2047 };
 
 // escena.c
 void interpreta(Motor *M, Lista *L, const Lexico *l, pdf_obj *res, Mat m, const void *gs, int32_t clip);   // gs: estado heredado, o NULL
@@ -91,6 +92,13 @@ void tinta_pieza(Plano *P, const Pt *q, int n);            // un polígono conve
 void tinta_marco(Plano *P, const double R[4], double hx, double hy);   // el trazo de un rectángulo recto
 int tinta_cerrado(Plano *P, const Pt *q, size_t n, Mat m, Mat inv, double hw);   // el trazo de cada lado; 0 si ninguno mide nada
 int tinta_acaba(Memoria *m, const Plano *p, int n, int w, int h, Geo *g);   // -> G_COB. 0: nada que dibujar; -1: no se puede fiar
+// Ruta vuelo
+typedef struct Vuelo Vuelo;
+int mota_de(const uint8_t *c, size_t nc, const Pt *p, int w, int h, Mota *o);   // el path ya en píxeles; 0 si no es una mota. No pone el color
+Vuelo *vuelo_prepara(Motor *M, Mat m, int w, int h);      // NULL si no conviene
+int vuelo_mira(Vuelo *V, const uint8_t *t, size_t n);     // el principio del contenido: con qué matriz empezarán los trozos. 0: no conviene
+Cocina vuelo_cocina(Vuelo *V);
+int vuelo_vale(const Vuelo *V, const Lista *L, Mat m, const double *v);   // ¿se cocinó con esta matriz (v) y para esta lista?
 void capa_imagen(Motor *M, const Pintura *p, Capa *c);
 void capa_malla(Motor *M, const Pintura *p, Capa *c, int tipo);
 int ruta_cadena(Motor *M, int pagina, pdf_obj **pag, pdf_obj *hereda[4]);   // MediaBox, CropBox, Rotate, Resources
