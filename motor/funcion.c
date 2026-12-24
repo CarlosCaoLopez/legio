@@ -465,7 +465,9 @@ void evalua(const Funcion *f, int n, const double *x, const double *y, float *sa
 static Funcion *carga(Motor *M, pdf_obj *o, int nent, int nsal, int prof) {
     fz_context *ctx = M->ctx; const int num = pdf_to_num(ctx, o);
     // Las que van escritas en su sitio no tienen número: se reconocen por el objeto, que sigue vivo. Si no, listas compartidas unas dentro de otras son k^8.
-    for (size_t i = 0; i < M->funs.n; i++) if ((num ? M->funs.v[i].num == num : M->funs.v[i].o == o) && M->funs.v[i].f->nent == nent && M->funs.v[i].f->nsal == nsal) return M->funs.v[i].f;
+    // Solo las de dentro de otra: las de fuera se leen una vez por uso, y apuntarlas haría cuadrático buscar entre miles distintas.
+    const int apunta = num || prof;
+    for (size_t i = 0; apunta && i < M->funs.n; i++) if ((num ? M->funs.v[i].num == num : M->funs.v[i].o == o) && M->funs.v[i].f->nent == nent && M->funs.v[i].f->nsal == nsal) return M->funs.v[i].f;
     if (prof > 8 || !pdf_is_dict(ctx, o)) FALLA("función rara");
     Funcion *f = pide0(&M->M, sizeof *f); pdf_obj *d = pdf_dict_gets(ctx, o, "Domain"), *r = pdf_dict_gets(ctx, o, "Range"), *q;
     f->tipo = pdf_to_int(ctx, pdf_dict_gets(ctx, o, "FunctionType")); f->nent = nent; f->nsal = nsal;
@@ -484,6 +486,7 @@ static Funcion *carga(Motor *M, pdf_obj *o, int nent, int nsal, int prof) {
         q = pdf_dict_gets(ctx, o, "Encode"); if (pdf_array_len(ctx, q) != 2 * f->k) FALLA("función: Encode"); for (int i = 0; i < 2 * f->k; i++) f->cod[i] = num_de(M, pdf_array_get(ctx, q, i));
     } else if (f->tipo == 4 && f->hay_ran && pdf_is_stream(ctx, o)) carga_ps(M, f, o);
     else FALLA("función que dibuja la reserva");
+    if (!apunta) return f;
     if (!num) EMPUJA(&M->M, M->objs) = pdf_keep_obj(ctx, o);
     const size_t i = M->funs.n; (void)EMPUJA(&M->M, M->funs); M->funs.v[i].num = num; M->funs.v[i].o = num ? NULL : o; M->funs.v[i].f = f;
     return f;
