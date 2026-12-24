@@ -11,3 +11,7 @@ Files: terceros/*.patch
 Copyright: 2004-2025 Artifex Software, Inc.
            2026 CarlosCaoLopez
 License: AGPL-3.0-only
+
+Files: pruebas/jbig2/*
+Copyright: 2018-2025 The SerenityOS developers
+License: BSD-2-Clause

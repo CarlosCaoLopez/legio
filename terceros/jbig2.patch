@@ -1,0 +1,867 @@
+--- a/thirdparty/jbig2dec/jbig2_arith.c
++++ b/thirdparty/jbig2dec/jbig2_arith.c
+@@ -38,6 +38,8 @@
+     uint32_t next_word;
+     size_t next_word_bytes;
+     int err;
++    bool past_end;              /* the end of the data has been reached */
++    uint64_t charged;           /* what has been decoded since then */
+ 
+     Jbig2WordStream *ws;
+     size_t offset;
+@@ -104,6 +106,7 @@
+ 
+             if (as->next_word_bytes == 0) {
+                 jbig2_error(ctx, JBIG2_SEVERITY_WARNING, JBIG2_UNKNOWN_SEGMENT_NUMBER, "failed to read end of possible terminating marker code, assuming terminating marker code");
++                as->past_end = TRUE;
+                 as->next_word = 0xFF900000;
+                 as->next_word_bytes = 2;
+                 as->C += 0xFF00;
+@@ -115,6 +118,7 @@
+ 
+             B1 = (byte)((as->next_word >> 24) & 0xFF);
+             if (B1 > 0x8F) {
++                as->past_end = TRUE;
+ #ifdef JBIG2_DEBUG_ARITH
+                 fprintf(stderr, "read %02x (aa)\n", B);
+ #endif
+@@ -132,6 +136,7 @@
+         } else {
+             B1 = (byte)((as->next_word >> 16) & 0xFF);
+             if (B1 > 0x8F) {
++                as->past_end = TRUE;
+ #ifdef JBIG2_DEBUG_ARITH
+                 fprintf(stderr, "read %02x (ba)\n", B);
+ #endif
+@@ -164,6 +169,7 @@
+ 
+             if (as->next_word_bytes == 0) {
+                 jbig2_error(ctx, JBIG2_SEVERITY_WARNING, JBIG2_UNKNOWN_SEGMENT_NUMBER, "failed to find terminating marker code before end of underlying stream, assuming terminating marker code");
++                as->past_end = TRUE;
+                 as->next_word = 0xFF900000;
+                 as->next_word_bytes = 2;
+                 as->C += 0xFF00;
+@@ -199,6 +205,8 @@
+     }
+ 
+     result->err = 0;
++    result->past_end = FALSE;
++    result->charged = 0;
+     result->ws = ws;
+     result->offset = 0;
+ 
+@@ -236,6 +244,19 @@
+     return result;
+ }
+ 
++#define PAST_END_MAX ((uint64_t) 1 << 27)
++
++int
++jbig2_arith_charge(Jbig2Ctx *ctx, Jbig2ArithState *as, uint64_t cost)
++{
++    if (!as->past_end)
++        return 0;
++    if (as->charged > PAST_END_MAX)
++        return jbig2_error(ctx, JBIG2_SEVERITY_FATAL, JBIG2_UNKNOWN_SEGMENT_NUMBER, "too much decoded past the end of the data");
++    as->charged += cost < PAST_END_MAX ? cost + 1 : PAST_END_MAX + 1;
++    return 0;
++}
++
+ #define MAX_QE_ARRAY_SIZE 47
+ 
+ /* could put bit fields in to minimize memory usage */
+--- a/thirdparty/jbig2dec/jbig2_arith.h
++++ b/thirdparty/jbig2dec/jbig2_arith.h
+@@ -32,6 +32,11 @@
+ 
+ /* decode a bit */
+ /* Normally returns 0 or 1. May return negative in case of error. */
++/* Past the end of its data the decoder goes on for ever, and a count read from the file can ask for
++   thousands of millions of symbols that are not there. Call it for each of them with its cost, in
++   pixels decoded: it returns -1 when too much has been made out of nothing, and 0 otherwise. */
++int jbig2_arith_charge(Jbig2Ctx *ctx, Jbig2ArithState *as, uint64_t cost);
++
+ int jbig2_arith_decode(Jbig2Ctx *ctx, Jbig2ArithState *as, Jbig2ArithCx *pcx);
+ 
+ /* returns true if the end of the data stream has been reached (for sanity checks) */
+--- a/thirdparty/jbig2dec/jbig2.c
++++ b/thirdparty/jbig2dec/jbig2.c
+@@ -151,6 +151,7 @@
+     result->segment_index = 0;
+ 
+     result->current_page = 0;
++    result->retained_stats = 0;
+     result->max_page_index = 4;
+     result->pages = jbig2_new(result, Jbig2Page, result->max_page_index);
+     if (result->pages == NULL) {
+@@ -557,6 +558,22 @@
+     return &result->super;
+ }
+ 
++Jbig2WordStream *
++jbig2_word_stream_buf_sub(Jbig2Ctx *ctx, Jbig2WordStream *ws, size_t offset, size_t size)
++{
++    static const byte end_marker[2] = { 0xff, 0xac };
++    const Jbig2WordStreamBuf *z = (const Jbig2WordStreamBuf *) ws;
++
++    if (offset > z->size)
++        offset = z->size;
++    if (size > z->size - offset)
++        size = z->size - offset;
++    /* an encoder may strip every trailing byte: an empty stream is just its end */
++    if (size == 0)
++        return jbig2_word_stream_buf_new(ctx, end_marker, sizeof(end_marker));
++    return jbig2_word_stream_buf_new(ctx, z->data + offset, size);
++}
++
+ void
+ jbig2_word_stream_buf_free(Jbig2Ctx *ctx, Jbig2WordStream *ws)
+ {
+--- a/thirdparty/jbig2dec/jbig2_generic.c
++++ b/thirdparty/jbig2dec/jbig2_generic.c
+@@ -1409,7 +1409,7 @@
+ }
+ 
+ /**
+- * Handler for immediate generic region segments
++ * Handler for generic region segments, immediate and intermediate
+  */
+ int
+ jbig2_immediate_generic_region(Jbig2Ctx *ctx, Jbig2Segment *segment, const byte *segment_data)
+@@ -1471,7 +1471,9 @@
+     params.USESKIP = 0;
+     memcpy(params.gbat, gbat, gbat_bytes);
+ 
+-    if (page->height == 0xffffffff && page->striped && page->stripe_size > 0) {
++    if ((segment->flags & 63) == 36) {
++        /* an intermediate region is not placed on the page: keep all of it */
++    } else if (page->height == 0xffffffff && page->striped && page->stripe_size > 0) {
+         if (rsi.y >= page->end_row + page->stripe_size) {
+             jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "ignoring %u x %u region at (%u, %u) outside of stripe at row %u covering %u rows, on page of height %u", rsi.width, rsi.height, rsi.x, rsi.y, page->end_row, page->stripe_size, page->image->height);
+             return 0;
+@@ -1531,6 +1533,12 @@
+         }
+     }
+ 
++    if ((segment->flags & 63) == 36) {
++        /* save the result for a later refinement region */
++        segment->result = jbig2_image_reference(ctx, image);
++        goto cleanup;
++    }
++
+     code = jbig2_page_add_result(ctx, &ctx->pages[ctx->current_page], image, rsi.x, rsi.y, rsi.op);
+     if (code < 0)
+         code = jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "unable to add result to page");
+--- a/thirdparty/jbig2dec/jbig2_halftone.c
++++ b/thirdparty/jbig2dec/jbig2_halftone.c
+@@ -480,7 +480,7 @@
+     }
+ 
+     /* 6.6.5 point 1. Fill bitmap with HDEFPIXEL */
+-    memset(image->data, params->HDEFPIXEL, image->stride * image->height);
++    jbig2_image_clear(ctx, image, params->HDEFPIXEL);
+ 
+     /* 6.6.5 point 2. compute HSKIP according to 6.6.5.1 */
+     if (params->HENABLESKIP == 1) {
+@@ -647,6 +647,12 @@
+         jbig2_free(ctx->allocator, GB_stats);
+     }
+ 
++    if ((segment->flags & 63) == 20) {
++        /* intermediate region: hand the image over for a later refinement region */
++        segment->result = image;
++        return code;
++    }
++
+     code = jbig2_page_add_result(ctx, &ctx->pages[ctx->current_page], image, region_info.x, region_info.y, region_info.op);
+     if (code < 0) {
+         jbig2_image_release(ctx, image);
+--- a/thirdparty/jbig2dec/jbig2_priv.h
++++ b/thirdparty/jbig2dec/jbig2_priv.h
+@@ -121,6 +121,8 @@
+     uint32_t current_page;
+     uint32_t max_page_index;
+     Jbig2Page *pages;
++
++    size_t retained_stats;           /* bytes of arithmetic contexts kept by symbol dictionaries */
+ };
+ 
+ uint32_t jbig2_get_uint32(const byte *bptr);
+@@ -161,6 +163,9 @@
+ 
+ Jbig2WordStream *jbig2_word_stream_buf_new(Jbig2Ctx *ctx, const byte *data, size_t size);
+ 
++/* a word stream over at most size bytes of ws (made by jbig2_word_stream_buf_new) from offset on */
++Jbig2WordStream *jbig2_word_stream_buf_sub(Jbig2Ctx *ctx, Jbig2WordStream *ws, size_t offset, size_t size);
++
+ void jbig2_word_stream_buf_free(Jbig2Ctx *ctx, Jbig2WordStream *ws);
+ 
+ /* restrict is standard in C99, but not in all C++ compilers. */
+--- a/thirdparty/jbig2dec/jbig2_refinement.c
++++ b/thirdparty/jbig2dec/jbig2_refinement.c
+@@ -35,6 +35,7 @@
+ #include "jbig2_priv.h"
+ #include "jbig2_arith.h"
+ #include "jbig2_generic.h"
++#include "jbig2_huffman.h"
+ #include "jbig2_image.h"
+ #include "jbig2_page.h"
+ #include "jbig2_refinement.h"
+@@ -313,7 +314,7 @@
+     const int64_t GRH = image->height;
+     int64_t x, y;
+     int iv, LTP = 0;
+-    uint32_t start_context = (params->GRTEMPLATE ? 0x40 : 0x100);
++    uint32_t start_context = (params->GRTEMPLATE ? 0x080 : 0x100);
+     ContextBuilder mkctx = (params->GRTEMPLATE ? mkctx1 : mkctx0);
+ 
+     if (params->GRTEMPLATE == 0 &&
+@@ -386,6 +387,34 @@
+         return jbig2_decode_refinement_template0_unopt(ctx, segment, params, as, image, GR_stats);
+ }
+ 
++int
++jbig2_decode_refinement_huffman(Jbig2Ctx *ctx, Jbig2Segment *segment, const Jbig2RefinementRegionParams *params,
++                                Jbig2HuffmanState *hs, Jbig2WordStream *ws, int32_t BMSIZE, Jbig2Image *image, Jbig2ArithCx *GR_stats)
++{
++    Jbig2WordStream *sub;
++    Jbig2ArithState *as;
++    int code;
++
++    if (BMSIZE < 0)
++        return jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "negative size of refinement data");
++
++    sub = jbig2_word_stream_buf_sub(ctx, ws, jbig2_huffman_offset(hs), (size_t) BMSIZE);
++    if (sub == NULL)
++        return jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to allocate word stream for refinement data");
++    as = jbig2_arith_new(ctx, sub);
++    if (as == NULL) {
++        jbig2_word_stream_buf_free(ctx, sub);
++        return jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to allocate arithmetic coding state for refinement data");
++    }
++    code = jbig2_decode_refinement_region(ctx, segment, params, as, image, GR_stats);
++    jbig2_free(ctx->allocator, as);
++    jbig2_word_stream_buf_free(ctx, sub);
++    if (code < 0)
++        return code;
++
++    return jbig2_huffman_advance(hs, (size_t) BMSIZE);
++}
++
+ /**
+  * Find the first referred-to intermediate region segment
+  * with a non-NULL result for use as a reference image
+@@ -470,21 +499,28 @@
+             return jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to find reference bitmap");
+         if (ref->result == NULL)
+             return jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "reference bitmap has no decoded image");
+-        /* the reference bitmap is the result of a previous
+-           intermediate region segment; the reference selection
+-           rules say to use the first one available, and not to
+-           reuse any intermediate result, so we simply take another
+-           reference to it and free the original to keep track of this. */
++        /* 7.4.7.5 (2): both regions have the same size */
++        if (((Jbig2Image *) ref->result)->width != rsi.width || ((Jbig2Image *) ref->result)->height != rsi.height)
++            jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "reference bitmap and refinement region differ in size");
++        /* the segment keeps its result: another region may refer to it,
++           and it may belong to the shared global context */
+         params.GRREFERENCE = jbig2_image_reference(ctx, (Jbig2Image *) ref->result);
+-        jbig2_image_release(ctx, (Jbig2Image *) ref->result);
+-        ref->result = NULL;
+         jbig2_error(ctx, JBIG2_SEVERITY_DEBUG, segment->number, "found reference bitmap in segment %d", ref->number);
+     } else {
+-        /* the reference is just (a subset of) the page buffer */
+-        if (ctx->pages[ctx->current_page].image == NULL)
++        /* 7.4.7.4: the reference is the part of the page buffer that this region covers */
++        Jbig2Image *page_image = ctx->pages[ctx->current_page].image;
++
++        if (page_image == NULL)
+             return jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "reference page bitmap has no decoded image");
+-        params.GRREFERENCE = jbig2_image_reference(ctx, ctx->pages[ctx->current_page].image);
+-        /* TODO: subset the image if appropriate */
++        if (rsi.x == 0 && rsi.y == 0 && rsi.width == page_image->width && rsi.height == page_image->height) {
++            params.GRREFERENCE = jbig2_image_reference(ctx, page_image);
++        } else {
++            params.GRREFERENCE = jbig2_image_new(ctx, rsi.width, rsi.height);
++            if (params.GRREFERENCE == NULL)
++                return jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to allocate reference image");
++            jbig2_image_clear(ctx, params.GRREFERENCE, 0);
++            jbig2_image_compose(ctx, params.GRREFERENCE, page_image, -(int64_t) rsi.x, -(int64_t) rsi.y, JBIG2_COMPOSE_REPLACE);
++        }
+     }
+ 
+     /* 7.4.7.5 */
+--- a/thirdparty/jbig2dec/jbig2_refinement.h
++++ b/thirdparty/jbig2dec/jbig2_refinement.h
+@@ -39,5 +39,12 @@
+ /* 7.4 */
+ int jbig2_refinement_region(Jbig2Ctx *ctx, Jbig2Segment *segment, const byte *segment_data);
+ 
++/* decode a refinement bitmap embedded in Huffman coded data: it is BMSIZE bytes
++   long, starts at a byte boundary and has an arithmetic decoder of its own.
++   Leaves hs just after it. */
++int
++jbig2_decode_refinement_huffman(Jbig2Ctx *ctx, Jbig2Segment *segment, const Jbig2RefinementRegionParams *params,
++                                Jbig2HuffmanState *hs, Jbig2WordStream *ws, int32_t BMSIZE, Jbig2Image *image, Jbig2ArithCx *GR_stats);
++
+ #endif /* _JBIG2_REFINEMENT_H */
+ 
+--- a/thirdparty/jbig2dec/jbig2_segment.c
++++ b/thirdparty/jbig2dec/jbig2_segment.c
+@@ -77,7 +77,7 @@
+     if ((rtscarf & 0xe0) == 0xe0) {
+         rtscarf_long = jbig2_get_uint32(buf + 5);
+         referred_to_segment_count = rtscarf_long & 0x1fffffff;
+-        offset = 5 + 4 + (referred_to_segment_count + 1) / 8;
++        offset = 5 + 4 + (referred_to_segment_count + 8) / 8;     /* one retain bit per segment, plus this one */
+     } else {
+         referred_to_segment_count = (rtscarf >> 5);
+         offset = 5 + 1;
+@@ -153,6 +153,8 @@
+             jbig2_sd_release(ctx, (Jbig2SymbolDict *) segment->result);
+         break;
+     case 4:                    /* intermediate text region */
++    case 20:                   /* intermediate halftone region */
++    case 36:                   /* intermediate generic region */
+     case 40:                   /* intermediate refinement region */
+         if (segment->result != NULL)
+             jbig2_image_release(ctx, (Jbig2Image *) segment->result);
+@@ -350,8 +352,7 @@
+     case 22:                   /* immediate halftone region */
+     case 23:                   /* immediate lossless halftone region */
+         return jbig2_halftone_region(ctx, segment, segment_data);
+-    case 36:
+-        return jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "unhandled segment type 'intermediate generic region' (NYI)");
++    case 36:                   /* intermediate generic region */
+     case 38:                   /* immediate generic region */
+     case 39:                   /* immediate lossless generic region */
+         return jbig2_immediate_generic_region(ctx, segment, segment_data);
+--- a/thirdparty/jbig2dec/jbig2_symbol_dict.c
++++ b/thirdparty/jbig2dec/jbig2_symbol_dict.c
+@@ -104,6 +104,10 @@
+     if (new_dict != NULL) {
+         new_dict->glyphs = jbig2_new(ctx, Jbig2Image *, n_symbols);
+         new_dict->n_symbols = n_symbols;
++        new_dict->GB_stats = NULL;
++        new_dict->GR_stats = NULL;
++        new_dict->GB_size = 0;
++        new_dict->GR_size = 0;
+     } else {
+         jbig2_error(ctx, JBIG2_SEVERITY_FATAL, JBIG2_UNKNOWN_SEGMENT_NUMBER, "failed to allocate new empty symbol dictionary");
+         return NULL;
+@@ -131,6 +135,8 @@
+     if (dict->glyphs != NULL)
+         for (i = 0; i < dict->n_symbols; i++)
+             jbig2_image_release(ctx, dict->glyphs[i]);
++    jbig2_free(ctx->allocator, dict->GB_stats);
++    jbig2_free(ctx->allocator, dict->GR_stats);
+     jbig2_free(ctx->allocator, dict->glyphs);
+     jbig2_free(ctx->allocator, dict);
+ }
+@@ -282,6 +288,9 @@
+     }
+ 
+     for (SBSYMCODELEN = 0; ((uint64_t) 1 << SBSYMCODELEN) < ((uint64_t) params->SDNUMINSYMS + params->SDNUMNEWSYMS); SBSYMCODELEN++);
++    /* 6.5.8.2.3: a Huffman coded symbol ID has at least one bit */
++    if (params->SDHUFF && SBSYMCODELEN == 0)
++        SBSYMCODELEN = 1;
+ 
+     if (params->SDHUFF) {
+         jbig2_error(ctx, JBIG2_SEVERITY_DEBUG, segment->number, "huffman coded symbol dictionary");
+@@ -359,6 +368,9 @@
+     tparams.REFCORNER = JBIG2_CORNER_TOPLEFT;
+     tparams.SBDSOFFSET = 0;
+     tparams.SBRTEMPLATE = params->SDRTEMPLATE;
++    memcpy(tparams.sbrat, params->sdrat, 4);
++    tparams.hs = hs;
++    tparams.SBSYMCODELEN = SBSYMCODELEN;
+ 
+     /* 6.5.5 (1) */
+     SDNEWSYMS = jbig2_sd_new(ctx, params->SDNUMNEWSYMS);
+@@ -386,6 +398,11 @@
+     while (NSYMSDECODED < params->SDNUMNEWSYMS) {
+         int32_t HCDH, DW;
+ 
++        if (!params->SDHUFF && jbig2_arith_charge(ctx, as, 64) < 0) {
++            code = -1;
++            goto cleanup;
++        }
++
+         /* 6.5.6 */
+         if (params->SDHUFF) {
+             HCDH = jbig2_huffman_get(hs, params->SDHUFFDH, &code);
+@@ -450,6 +467,10 @@
+             }
+ 
+             SYMWIDTH = SYMWIDTH + DW;
++            if (!params->SDHUFF && jbig2_arith_charge(ctx, as, 64 + (uint64_t) SYMWIDTH * HCHEIGHT) < 0) {
++                code = -1;
++                goto cleanup;
++            }
+             if (SYMWIDTH > UINT32_MAX - TOTWIDTH) {
+                 code = jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "SYMWIDTH value (%u) would make TOTWIDTH (%u) too large at symbol %u", SYMWIDTH, TOTWIDTH, NSYMSDECODED + 1);
+                 goto cleanup;
+@@ -540,7 +561,7 @@
+                         Jbig2RefinementRegionParams rparams;
+                         uint32_t ID;
+                         int32_t RDX, RDY;
+-                        size_t BMSIZE = 0;
++                        int32_t BMSIZE = 0;
+                         uint32_t ninsyms = params->SDNUMINSYMS;
+                         int code1 = 0;
+                         int code2 = 0;
+@@ -596,7 +617,10 @@
+                         rparams.GRREFERENCEDY = RDY;
+                         rparams.TPGRON = 0;
+                         memcpy(rparams.grat, params->sdrat, 4);
+-                        code = jbig2_decode_refinement_region(ctx, segment, &rparams, as, image, GR_stats);
++                        if (params->SDHUFF)
++                            code = jbig2_decode_refinement_huffman(ctx, segment, &rparams, hs, ws, BMSIZE, image, GR_stats);
++                        else
++                            code = jbig2_decode_refinement_region(ctx, segment, &rparams, as, image, GR_stats);
+                         if (code < 0) {
+                             jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to decode refinement region");
+                             goto cleanup;
+@@ -604,18 +628,6 @@
+ 
+                         SDNEWSYMS->glyphs[NSYMSDECODED] = image;
+                         image = NULL;
+-
+-                        /* 6.5.8.2.2 (7) */
+-                        if (params->SDHUFF) {
+-                            if (BMSIZE == 0)
+-                                BMSIZE = (size_t) SDNEWSYMS->glyphs[NSYMSDECODED]->height *
+-                                    SDNEWSYMS->glyphs[NSYMSDECODED]->stride;
+-                            code = jbig2_huffman_advance(hs, BMSIZE);
+-                            if (code < 0) {
+-                                jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to advance after huffman decoding in refinement region");
+-                                goto cleanup;
+-                            }
+-                        }
+                     }
+                 }
+ 
+@@ -866,6 +878,24 @@
+     return SDEXSYMS;
+ }
+ 
++/* 7.4.2.2 (3): the contexts of the last symbol dictionary referred to */
++static const Jbig2SymbolDict *
++jbig2_sd_last_referred(Jbig2Ctx *ctx, Jbig2Segment *segment)
++{
++    int index;
++
++    for (index = segment->referred_to_segment_count - 1; index >= 0; index--) {
++        const Jbig2Segment *rsegment = jbig2_find_segment(ctx, segment->referred_to_segments[index]);
++
++        if (rsegment && (rsegment->flags & 63) == 0)
++            return (const Jbig2SymbolDict *) rsegment->result;
++    }
++    return NULL;
++}
++
++/* 65 Kbyte of contexts can be kept with a segment of a few bytes: set a limit for the whole file */
++#define RETAINED_STATS_MAX ((size_t) 64 << 20)
++
+ /* 7.4.2 */
+ int
+ jbig2_symbol_dictionary(Jbig2Ctx *ctx, Jbig2Segment *segment, const byte *segment_data)
+@@ -876,6 +906,8 @@
+     uint32_t offset;
+     Jbig2ArithCx *GB_stats = NULL;
+     Jbig2ArithCx *GR_stats = NULL;
++    const Jbig2SymbolDict *used = NULL;
++    int GB_size, GR_size;
+     int table_index = 0;
+     const Jbig2HuffmanParams *huffman_params;
+ 
+@@ -1047,27 +1079,38 @@
+     }
+ 
+     /* 7.4.2.2 (3, 4) */
++    GB_size = params.SDTEMPLATE == 0 ? 65536 : params.SDTEMPLATE == 1 ? 8192 : 1024;
++    GR_size = params.SDRTEMPLATE ? 1 << 10 : 1 << 13;
+     if (flags & 0x0100) {
+-        jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "segment marks bitmap coding context as used (NYI)");
+-        goto cleanup;
+-    } else {
+-        int stats_size = params.SDTEMPLATE == 0 ? 65536 : params.SDTEMPLATE == 1 ? 8192 : 1024;
+-
+-        GB_stats = jbig2_new(ctx, Jbig2ArithCx, stats_size);
++        used = jbig2_sd_last_referred(ctx, segment);
++        /* each kind of context must be there, and with the same template, only if this dictionary needs it */
++        if (used == NULL || (params.SDREFAGG ? used->GR_stats == NULL || used->GR_size != GR_size :
++                !params.SDHUFF && (used->GB_stats == NULL || used->GB_size != GB_size))) {
++            jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "segment uses bitmap coding contexts that were not retained");
++            goto cleanup;
++        }
++    }
++    {
++        GB_stats = jbig2_new(ctx, Jbig2ArithCx, GB_size);
+         if (GB_stats == NULL) {
+             jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "failed to allocate arithmetic decoder states for generic regions");
+             goto cleanup;
+         }
+-        memset(GB_stats, 0, sizeof (Jbig2ArithCx) * stats_size);
++        if (used != NULL && used->GB_stats != NULL && used->GB_size == GB_size)
++            memcpy(GB_stats, used->GB_stats, sizeof (Jbig2ArithCx) * GB_size);
++        else
++            memset(GB_stats, 0, sizeof (Jbig2ArithCx) * GB_size);
+ 
+-        stats_size = params.SDRTEMPLATE ? 1 << 10 : 1 << 13;
+-        GR_stats = jbig2_new(ctx, Jbig2ArithCx, stats_size);
++        GR_stats = jbig2_new(ctx, Jbig2ArithCx, GR_size);
+         if (GR_stats == NULL) {
+             jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "failed to allocate arithmetic decoder states for generic refinement regions");
+             jbig2_free(ctx->allocator, GB_stats);
+             goto cleanup;
+         }
+-        memset(GR_stats, 0, sizeof (Jbig2ArithCx) * stats_size);
++        if (used != NULL && used->GR_stats != NULL && used->GR_size == GR_size)
++            memcpy(GR_stats, used->GR_stats, sizeof (Jbig2ArithCx) * GR_size);
++        else
++            memset(GR_stats, 0, sizeof (Jbig2ArithCx) * GR_size);
+     }
+ 
+     segment->result = (void *)jbig2_decode_symbol_dict(ctx, segment, &params, segment_data + offset, segment->data_length - offset, GB_stats, GR_stats);
+@@ -1077,16 +1120,25 @@
+ #endif
+ 
+     /* 7.4.2.2 (7) */
+-    if (flags & 0x0200) {
+-        /* todo: retain GB_stats, GR_stats */
+-        jbig2_free(ctx->allocator, GR_stats);
+-        jbig2_free(ctx->allocator, GB_stats);
+-        jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "segment marks bitmap coding context as retained (NYI)");
+-        goto cleanup;
+-    } else {
+-        jbig2_free(ctx->allocator, GR_stats);
+-        jbig2_free(ctx->allocator, GB_stats);
++    if ((flags & 0x0200) && segment->result != NULL) {
++        const size_t retained = sizeof (Jbig2ArithCx) * ((size_t) GB_size + GR_size);
++
++        if (retained <= RETAINED_STATS_MAX - ctx->retained_stats) {
++            Jbig2SymbolDict *dict = (Jbig2SymbolDict *) segment->result;
++
++            ctx->retained_stats += retained;
++            dict->GB_stats = GB_stats;
++            dict->GR_stats = GR_stats;
++            dict->GB_size = GB_size;
++            dict->GR_size = GR_size;
++            GB_stats = NULL;
++            GR_stats = NULL;
++        } else {
++            jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "too many bitmap coding contexts to retain");
++        }
+     }
++    jbig2_free(ctx->allocator, GR_stats);
++    jbig2_free(ctx->allocator, GB_stats);
+ 
+ cleanup:
+     if (params.SDHUFF) {
+--- a/thirdparty/jbig2dec/jbig2_symbol_dict.h
++++ b/thirdparty/jbig2dec/jbig2_symbol_dict.h
+@@ -26,6 +26,11 @@
+ typedef struct {
+     uint32_t n_symbols;
+     Jbig2Image **glyphs;
++    /* bitmap coding contexts kept for a later dictionary (7.4.2.2 (7)), or NULL */
++    Jbig2ArithCx *GB_stats;
++    Jbig2ArithCx *GR_stats;
++    int GB_size;
++    int GR_size;
+ } Jbig2SymbolDict;
+ 
+ /* decode a symbol dictionary segment and store the results */
+--- a/thirdparty/jbig2dec/jbig2_text.c
++++ b/thirdparty/jbig2dec/jbig2_text.c
+@@ -88,7 +88,9 @@
+     }
+     jbig2_error(ctx, JBIG2_SEVERITY_DEBUG, segment->number, "symbol list contains %d glyphs in %d dictionaries", SBNUMSYMS, n_dicts);
+ 
+-    if (params->SBHUFF) {
++    if (params->hs != NULL) {
++        hs = params->hs;
++    } else if (params->SBHUFF) {
+         Jbig2HuffmanTable *runcodes = NULL;
+         Jbig2HuffmanParams runcodeparams;
+         Jbig2HuffmanLine runcodelengths[35];
+@@ -243,7 +245,8 @@
+     }
+ 
+     /* 6.4.5 (2) */
+-    STRIPT *= -(params->SBSTRIPS);
++    /* the sums wrap around: a file can take them out of range */
++    STRIPT = (int32_t) (0 - (uint32_t) STRIPT * (uint32_t) params->SBSTRIPS);
+     FIRSTS = 0;
+     NINSTANCES = 0;
+ 
+@@ -263,12 +266,16 @@
+             code = jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "OOB obtained when decoding delta T");
+             goto cleanup2;
+         }
+-        DT *= params->SBSTRIPS;
+-        STRIPT += DT;
++        DT = (int32_t) ((uint32_t) DT * (uint32_t) params->SBSTRIPS);
++        STRIPT = (int32_t) ((uint32_t) STRIPT + (uint32_t) DT);
+ 
+         first_symbol = TRUE;
+         /* 6.4.5 (3c) - decode symbols in strip */
+         for (;;) {
++            if (!params->SBHUFF && jbig2_arith_charge(ctx, as, 64) < 0) {
++                code = -1;
++                goto cleanup2;
++            }
+             /* (3c.i) */
+             if (first_symbol) {
+                 /* 6.4.7 */
+@@ -285,7 +292,7 @@
+                     code = jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "OOB obtained when decoding strip symbol S-difference");
+                     goto cleanup2;
+                 }
+-                FIRSTS += DFS;
++                FIRSTS = (int32_t) ((uint32_t) FIRSTS + (uint32_t) DFS);
+                 CURS = FIRSTS;
+                 first_symbol = FALSE;
+             } else {
+@@ -307,7 +314,7 @@
+                     jbig2_error(ctx, JBIG2_SEVERITY_DEBUG, segment->number, "OOB obtained when decoding symbol instance S coordinate signals end of strip with T value %d", DT);
+                     break;
+                 }
+-                CURS += IDS + params->SBDSOFFSET;
++                CURS = (int32_t) ((uint32_t) CURS + (uint32_t) IDS + (uint32_t) params->SBDSOFFSET);
+             }
+ 
+             /* (3c.iii) / 6.4.9 */
+@@ -326,10 +333,12 @@
+                 code = jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "OOB obtained when decoding symbol instance T coordinate");
+                 goto cleanup2;
+             }
+-            T = STRIPT + CURT;
++            T = (int32_t) ((uint32_t) STRIPT + (uint32_t) CURT);
+ 
+             /* (3b.iv) / 6.4.10 - decode the symbol ID */
+-            if (params->SBHUFF) {
++            if (params->hs != NULL) {
++                ID = jbig2_huffman_get_bits(hs, params->SBSYMCODELEN, &code);
++            } else if (params->SBHUFF) {
+                 ID = jbig2_huffman_get(hs, SBSYMCODES, &code);
+             } else {
+                 code = jbig2_arith_iaid_decode(ctx, params->IAID, as, (int *)&ID);
+@@ -378,7 +387,7 @@
+             if (RI) {
+                 Jbig2RefinementRegionParams rparams;
+                 int32_t RDW, RDH, RDX, RDY;
+-                size_t BMSIZE = 0;
++                int32_t BMSIZE = 0;
+                 int code1 = 0;
+                 int code2 = 0;
+                 int code3 = 0;
+@@ -414,8 +423,9 @@
+                 if (IB) {
+                     IBO = IB;
+                     IB = NULL;
+-                    if (((int32_t) IBO->width) + RDW < 0 || ((int32_t) IBO->height) + RDH < 0) {
+-                        code = jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "reference image dimensions negative");
++                    if ((int64_t) IBO->width + RDW < 0 || (int64_t) IBO->width + RDW > INT32_MAX ||
++                        (int64_t) IBO->height + RDH < 0 || (int64_t) IBO->height + RDH > INT32_MAX) {
++                        code = jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "refined image dimensions out of range");
+                         goto cleanup2;
+                     }
+                     refimage = jbig2_image_new(ctx, IBO->width + RDW, IBO->height + RDH);
+@@ -428,11 +438,14 @@
+                     /* Table 12 */
+                     rparams.GRTEMPLATE = params->SBRTEMPLATE;
+                     rparams.GRREFERENCE = IBO;
+-                    rparams.GRREFERENCEDX = (RDW >> 1) + RDX;
+-                    rparams.GRREFERENCEDY = (RDH >> 1) + RDY;
++                    rparams.GRREFERENCEDX = (int32_t) ((uint32_t) (RDW >> 1) + (uint32_t) RDX);
++                    rparams.GRREFERENCEDY = (int32_t) ((uint32_t) (RDH >> 1) + (uint32_t) RDY);
+                     rparams.TPGRON = 0;
+                     memcpy(rparams.grat, params->sbrat, 4);
+-                    code = jbig2_decode_refinement_region(ctx, segment, &rparams, as, refimage, GR_stats);
++                    if (params->SBHUFF)
++                        code = jbig2_decode_refinement_huffman(ctx, segment, &rparams, hs, ws, BMSIZE, refimage, GR_stats);
++                    else
++                        code = jbig2_decode_refinement_region(ctx, segment, &rparams, as, refimage, GR_stats);
+                     if (code < 0) {
+                         jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to decode refinement region");
+                         goto cleanup2;
+@@ -442,11 +455,9 @@
+                     IBO = NULL;
+                     IB = refimage;
+                     refimage = NULL;
+-                }
+-
+-                /* 6.4.11 (7) */
+-                if (params->SBHUFF) {
+-                    code = jbig2_huffman_advance(hs, BMSIZE);
++                } else if (params->SBHUFF) {
++                    /* unknown symbol: skip its refinement data */
++                    code = BMSIZE < 0 ? -1 : jbig2_huffman_advance(hs, (size_t) BMSIZE);
+                     if (code < 0) {
+                         jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to advance after huffman decoding refinement region");
+                         goto cleanup2;
+@@ -456,9 +467,9 @@
+ 
+             /* (3c.vi) */
+             if ((!params->TRANSPOSED) && (params->REFCORNER > 1) && IB) {
+-                CURS += IB->width - 1;
++                CURS = (int32_t) ((uint32_t) CURS + IB->width - 1);
+             } else if ((params->TRANSPOSED) && !(params->REFCORNER & 1) && IB) {
+-                CURS += IB->height - 1;
++                CURS = (int32_t) ((uint32_t) CURS + IB->height - 1);
+             }
+ 
+             /* (3c.vii) */
+@@ -473,26 +484,26 @@
+                     break;
+                 case JBIG2_CORNER_TOPRIGHT:
+                     if (IB)
+-                        x = S - IB->width + 1;
++                        x = (int32_t) ((uint32_t) S - IB->width + 1);
+                     else
+-                        x = S + 1;
++                        x = (int32_t) ((uint32_t) S + 1);
+                     y = T;
+                     break;
+                 case JBIG2_CORNER_BOTTOMLEFT:
+                     x = S;
+                     if (IB)
+-                        y = T - IB->height + 1;
++                        y = (int32_t) ((uint32_t) T - IB->height + 1);
+                     else
+-                        y = T + 1;
++                        y = (int32_t) ((uint32_t) T + 1);
+                     break;
+                 default:
+                 case JBIG2_CORNER_BOTTOMRIGHT:
+                     if (IB ) {
+-                        x = S - IB->width + 1;
+-                        y = T - IB->height + 1;
++                        x = (int32_t) ((uint32_t) S - IB->width + 1);
++                        y = (int32_t) ((uint32_t) T - IB->height + 1);
+                     } else {
+-                        x = S + 1;
+-                        y = T + 1;
++                        x = (int32_t) ((uint32_t) S + 1);
++                        y = (int32_t) ((uint32_t) T + 1);
+                     }
+                     break;
+                 }
+@@ -504,26 +515,26 @@
+                     break;
+                 case JBIG2_CORNER_TOPRIGHT:
+                     if (IB)
+-                        x = T - IB->width + 1;
++                        x = (int32_t) ((uint32_t) T - IB->width + 1);
+                     else
+-                        x = T + 1;
++                        x = (int32_t) ((uint32_t) T + 1);
+                     y = S;
+                     break;
+                 case JBIG2_CORNER_BOTTOMLEFT:
+                     x = T;
+                     if (IB)
+-                        y = S - IB->height + 1;
++                        y = (int32_t) ((uint32_t) S - IB->height + 1);
+                     else
+-                        y = S + 1;
++                        y = (int32_t) ((uint32_t) S + 1);
+                     break;
+                 default:
+                 case JBIG2_CORNER_BOTTOMRIGHT:
+                     if (IB) {
+-                        x = T - IB->width + 1;
+-                        y = S - IB->height + 1;
++                        x = (int32_t) ((uint32_t) T - IB->width + 1);
++                        y = (int32_t) ((uint32_t) S - IB->height + 1);
+                     } else {
+-                        x = T + 1;
+-                        y = S + 1;
++                        x = (int32_t) ((uint32_t) T + 1);
++                        y = (int32_t) ((uint32_t) S + 1);
+                     }
+                     break;
+                 }
+@@ -534,6 +545,8 @@
+             jbig2_error(ctx, JBIG2_SEVERITY_DEBUG, segment->number,
+                         "composing glyph ID %d: %dx%d @ (%d,%d) symbol %d/%d", ID, IB->width, IB->height, x, y, NINSTANCES + 1, params->SBNUMINSTANCES);
+ #endif
++            if (IB && !params->SBHUFF)
++                jbig2_arith_charge(ctx, as, (uint64_t) IB->width * IB->height / (RI ? 1 : 64));
+             code = jbig2_image_compose(ctx, image, IB, x, y, params->SBCOMBOP);
+             if (code < 0) {
+                 jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to compose symbol instance symbol bitmap into picture");
+@@ -542,9 +555,9 @@
+ 
+             /* (3c.x) */
+             if (IB && (!params->TRANSPOSED) && (params->REFCORNER < 2)) {
+-                CURS += IB->width - 1;
++                CURS = (int32_t) ((uint32_t) CURS + IB->width - 1);
+             } else if (IB && (params->TRANSPOSED) && (params->REFCORNER & 1)) {
+-                CURS += IB->height - 1;
++                CURS = (int32_t) ((uint32_t) CURS + IB->height - 1);
+             }
+ 
+             /* (3c.xi) */
+@@ -564,7 +577,8 @@
+     if (params->SBHUFF) {
+         jbig2_release_huffman_table(ctx, SBSYMCODES);
+     }
+-    jbig2_huffman_free(ctx, hs);
++    if (params->hs == NULL)
++        jbig2_huffman_free(ctx, hs);
+ 
+     return code;
+ }
+@@ -643,20 +657,19 @@
+ 
+         if (huffman_flags & 0x8000)
+             jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "reserved bit 15 of text region huffman flags is not zero");
+-    } else {                    /* arithmetic coding */
++    }
+ 
+-        /* 7.4.3.1.3 */
++    /* 7.4.3.1.3 - present with either coding */
++    if (params.SBREFINE && !params.SBRTEMPLATE) {
+         if (segment->data_length - offset < 4) {
+             code = jbig2_error(ctx, JBIG2_SEVERITY_FATAL, segment->number, "segment too short");
+             goto cleanup2;
+         }
+-        if ((params.SBREFINE) && !(params.SBRTEMPLATE)) {
+-            params.sbrat[0] = segment_data[offset];
+-            params.sbrat[1] = segment_data[offset + 1];
+-            params.sbrat[2] = segment_data[offset + 2];
+-            params.sbrat[3] = segment_data[offset + 3];
+-            offset += 4;
+-        }
++        params.sbrat[0] = segment_data[offset];
++        params.sbrat[1] = segment_data[offset + 1];
++        params.sbrat[2] = segment_data[offset + 2];
++        params.sbrat[3] = segment_data[offset + 3];
++        offset += 4;
+     }
+ 
+     /* 7.4.3.1.4 */
+--- a/thirdparty/jbig2dec/jbig2_text.h
++++ b/thirdparty/jbig2dec/jbig2_text.h
+@@ -46,7 +46,6 @@
+     int SBSTRIPS;
+     /* int SBNUMSYMS; */
+     /* SBSYMCODES */
+-    /* SBSYMCODELEN */
+     /* SBSYMS */
+     Jbig2HuffmanTable *SBHUFFFS;
+     Jbig2HuffmanTable *SBHUFFDS;
+@@ -68,6 +67,10 @@
+     Jbig2ArithIntCtx *IARDY;
+     bool SBRTEMPLATE;
+     int8_t sbrat[4];
++    /* aggregate symbols of a Huffman coded dictionary (6.5.8.2): go on with
++       this state, and symbol IDs are plain numbers of SBSYMCODELEN bits */
++    Jbig2HuffmanState *hs;
++    int SBSYMCODELEN;
+ } Jbig2TextRegionParams;
+ 
+ int

@@ -3,7 +3,7 @@ Legio, motor de PDF para pdf-arena.
 Este programa se distribuye con la licencia GNU Affero General Public License, versión 3 (LICENSE), porque se enlaza con MuPDF, que la usa.
 
 MuPDF 1.28.7 (Artifex Software, AGPL-3.0). Es el motor de reserva, y de él se usan también la lectura del fichero, los objetos y las
-fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica trece cambios nuestros:
+fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica catorce cambios nuestros:
   ocmd.patch      grupos de contenido opcional con /OCMD
   numeros.patch   los números de 10 cifras o más ya no se recortan
   imagen.patch    topes de tamaño y desbordamientos de enteros en imágenes
@@ -12,11 +12,13 @@ fuentes. terceros/mupdf.sh lo baja, comprueba su suma y le aplica trece cambios 
   paginas.patch   la raíz del árbol puede ser la única página, y una tabla xref que no lleva a él se rehace
   largo.patch     con un /Length corto, el final de los datos comprimidos ya no se pierde
   vacia.patch     una imagen de la que no se puede leer nada no se pinta de negro
-  jbig2_cabecera.patch   segmentos JBIG2 que nombran a 5 o más
   sombreado.patch un sombreado cuya función tiene otro número de entradas no se pinta
   formulario.patch   el trazado o el W que un formulario deja a medias no pasa a quien lo llama
   mascara.patch   la función de una máscara de alfa vale también fuera de su grupo y para todo lo que se pinta con ella
   sustitutas.patch   glifos nombrados por su número, y Times y Courier reconocidas por su nombre en fuentes CID
+  jbig2.patch     lo que le faltaba a jbig2dec de la norma ITU-T T.88: regiones intermedias, contextos que pasan de un diccionario a otro y
+                  refinamiento con Huffman; y topes para los flujos que piden más de lo que traen. Escrito desde la norma
+  jbig2-cabecera.patch  un flujo JBIG2 con cabecera de fichero, que ISO 32000-2 (7.4.7) prohíbe en un PDF, no se dibuja
 MuPDF trae sus propias bibliotecas (freetype, harfbuzz, jbig2dec, lcms2, libjpeg, openjpeg, zlib, brotli y otras) con sus licencias, en
 thirdparty/.
 
@@ -31,5 +33,8 @@ sus lados. La forma de hacerlo con enteros, una rejilla por hilo y su teorema so
 
 Leer por palabras (motor/orden.c) usa una idea de simdjson (Langdale y Lemire, Apache-2.0): marcar en un entero los separadores de cada 64 bytes.
 No se ha copiado código.
+
+Los 15 flujos JBIG2 de pruebas/jbig2/ y su dibujo son de las pruebas de SerenityOS (BSD de dos cláusulas, pruebas/jbig2/LICENSE), tal como los
+reparte pdf-arena.
 
 Los PDFs de prueba de pdf.js (Mozilla, Apache-2.0) se usan para comparar y no se redistribuyen.
