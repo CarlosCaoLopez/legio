@@ -13,6 +13,10 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 ### Fixed
 
 - Un recorte o relleno con un lado horizontal que cruza la página con los dos extremos fuera podía desaparecer o llenarlo todo: la caja de lo visible no contaba con ese lado.
+- Estructura estropeada: se abre un PDF cuya raíz de páginas es la propia página, o cuya tabla xref no lleva a ella, y un /Length corto ya no corta la imagen.
+- Imágenes: se leen los JBIG2 con segmentos que nombran a 5 o más, y una imagen ilegible no se pinta de negro.
+- Dibujo: un sombreado con una función inválida no se pinta, lo que un formulario deja a medias no recorta lo siguiente, y la función de una máscara de alfa vale también fuera de su grupo.
+- Fuentes: si el PDF no trae una, o la trae rota, en macOS se usa la del sistema que se llama igual. También se reconocen los glifos nombrados por su número.
 
 ### Changed
 

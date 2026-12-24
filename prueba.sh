@@ -34,6 +34,8 @@ python3 pruebas/rotos.py --memoria --binario ./legio-asan > "$t/r" || { cat "$t/
 dice "Ficheros de más de 2 y de 4 GiB"
 python3 pruebas/enorme.py ./legio
 python3 pruebas/numeros.py ./legio
+dice "Lo que traen los ficheros de verdad: estructura rota, imágenes ilegibles y fuentes que faltan"
+corre python3 pruebas/reales.py ./legio; corre python3 pruebas/reales.py ./legio-asan
 dice "Lo que se comparte entre páginas"
 corre python3 pruebas/paginas.py ./legio; corre python3 pruebas/paginas.py ./legio-asan
 dice "Leer el contenido según se infla"
