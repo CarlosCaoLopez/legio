@@ -102,7 +102,7 @@ Milisegundos de página a 1000 px en la máquina de la arena.
 | enigma | 542 | – | 230-280 con GPU, 850 sin ella | **280** | 739 / 774, sin GPU |
 | helipuerto | 352 | 255 | 150-240 | **220** | 416 / 423 |
 | abismo | 339 | 253 | 135-210 | **190** | 637 / 642; girado, 673 / 691 |
-| cebolla | 195 | 135 | 45-90 | **90** | 243 / 246 |
+| cebolla | 195 | 135 | 45-90 | **90** | 243 / 246 con la 777001; con estrellas (524751867), 332 / 335 |
 | infinito, página honda (abrir + página) | 118 | 89 | 55-80 | **85** | p. 982335: 961 / 977; p. 999999: 928 / 933 |
 | malla | 133 | 99 | 95-140 | **115** | 870 / 879 |
 | ovillo | 79 | 48 | 25-45 con estimador | **50** | 717 / 737, exacto |
@@ -313,11 +313,11 @@ Solo con todas las rutas hechas. Un cambio cada vez, y se queda si gana un 2 % o
 
 Hay un prototipo que funciona: `pruebas/recortes.c`, a 0,063 niveles de la respuesta de la arena.
 
-- **Condición:** recortes convexos seguidos, sin `q` ni `Q`, y rellenos opacos que cubren la página.
+- **Condición:** recortes seguidos que cuelgan uno de otro, círculos o contornos de 64 lados o menos (cóncavos también), y rellenos opacos que cubren la página.
 - **Algoritmo:** jerarquía de grupos de 16 y de 256 recortes con un círculo que cabe en todos. De 100.000, solo se evalúan los ~37 que cruzan cada píxel, como semiplanos sobre 64 muestras.
-- **Falta:** sacar del path el círculo inscrito y el circunscrito, y comprobar que es convexo.
+- **Hecho:** el círculo inscrito y el circunscrito salen del path, y no hace falta que sea convexo (`Vueltas.lean`). La mitad de los recortes de la arena nueva son estrellas.
 - **Para ir más allá:** cuando todos los recortes que cruzan un píxel tienen la misma normal (la mayoría), el área cortada tiene fórmula y sobran las muestras.
-- **La rompen:** un recorte cóncavo, un relleno que no cubre, un `q` en medio, recorte par-impar con dos vueltas.
+- **La rompen:** un recorte de más de 64 lados, un relleno que no cubre o es translúcido, un `Q` que devuelve un recorte anterior.
 
 ### 8.6 `cadena` (infinito)
 

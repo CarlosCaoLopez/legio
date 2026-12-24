@@ -140,6 +140,7 @@ En todos los flujos grandes hay unos 16.384 símbolos por bloque: cada tabla de 
 | `Orden.lean` | `pinta_eq`, `mismo_color`, `recorta_ok` | Opaco: gana el último y agrupar da igual. Mismo color: el orden da igual. Recortes seguidos: solo cuenta el primero que deja fuera la muestra |
 | `Oclusion.lean` | `rapido_correcto` | Lo que tapa un rectángulo opaco en una tesela no hace falta pintarlo. Emite `nucleo.h` |
 | `Convexo.lean` | `dentro_ok`, `fuera_ok` | Con las cuatro esquinas dentro (o fuera del mismo lado) de un polígono convexo, toda la tesela lo está |
+| `Vueltas.lean` | `tesela_ok`, `entera_ok`, `lejos_ok` | Las vueltas de un contorno cualquiera no cambian en una tesela a la que no llega ningún lado; con un solo lado cerca, es un semiplano |
 | `Rondas.lean` | `normal_ok`, `mas_ok`, `cabe_en_float32`, `reduce_ok` | Las rondas se compilan a `t' = t² + b·u + d` y caben sin error en float32 si p ≤ 5787 |
 | `Cadena.lean` | `directo` | En un árbol que es una cadena, la página k se encuentra por su `/Count`, sin bajar |
 | `Hojas.lean` | `noDigito_ok`, `ocho_ok`, `entre255_ok` | Tres trucos de 64 bits, para todas las entradas. Emite `hojas.h` |

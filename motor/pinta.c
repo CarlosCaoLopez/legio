@@ -341,6 +341,11 @@ static Zona visible(const Geo *g, Zona z, int *llena) {
         if (!fuera && a <= b) for (int k = 0; k < 2; k++) { const double t = k ? b : a; const float x = (float)(s.x0 + dx * t), y = (float)(s.y0 + dy * t); x0 = fmin2(x0, x); x1 = fmax2(x1, x); y0 = fmin2(y0, y); y1 = fmax2(y1, y); }
         for (int k = 0; k < 4; k++) { const double cx = k & 1 ? X1 : X0, cy = k & 2 ? Y1 : Y0; if ((s.y0 <= cy) != (s.y1 <= cy) && s.x0 + dx * (cy - s.y0) / dy < cx) { vu[k] += s.y1 > s.y0 ? 1 : -1; pares[k] ^= 1; } }
     }
+    // Los lados horizontales no están en la lista: se notan porque el final de uno no es el principio del siguiente. Su fila también es borde.
+    for (size_t i = 0; i < g->n; i++) {
+        const Seg s = ((const Seg *)g->v)[i], t = ((const Seg *)g->v)[i + 1 < g->n ? i + 1 : 0]; if (s.x1 == t.x0 && s.y1 == t.y0) continue;
+        for (int k = 0; k < 2; k++) { const float y = k ? t.y0 : s.y1; if (y >= Y0 && y <= Y1) { x0 = X0; x1 = X1; y0 = fmin2(y0, y); y1 = fmax2(y1, y); } }
+    }
     for (int k = 0; k < 4; k++) if (g->tipo == G_PARIMPAR ? pares[k] : vu[k]) { *llena = x0 > x1 && g->factor >= 1; return z; }   // una esquina dentro: la zona entera
     if (x0 > x1) return (Zona){0, 0, 0, 0};
     return corta(z, (Zona){entero(floor(x0 - 1e-3), 0, z.x1), entero(floor(y0 - 1e-3), 0, z.y1), entero(ceil(x1 + 1e-3), 0, z.x1), entero(ceil(y1 + 1e-3), 0, z.y1)});

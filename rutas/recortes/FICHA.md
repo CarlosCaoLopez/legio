@@ -1,11 +1,11 @@
 # Ruta `recortes`
 
-Muchos recortes circulares encadenados, con la página pintada de un color opaco entre uno y otro.
+Muchos recortes encadenados, con la página pintada de un color opaco entre uno y otro. Cada recorte puede ser un círculo o un contorno de rectas: convexo, cóncavo, rectángulo o que se cruce consigo mismo, con las dos reglas de relleno y mezclados.
 
-- **Condición:** 64 recortes seguidos o más, cada uno un círculo (8 arcos o más: el contorno no se separa 0,01 px) que cuelga del anterior; rellenos opacos, Normal, sin máscara, que cubren el lienzo.
-- **Lo que cuesta comprobarla:** Una mirada por relleno.
-- **Teorema:** `Orden.recorta_ok` (el color de una muestra es el último antes del primer recorte que la deja fuera); `Disco.tesela_ok` (si el centro de la tesela más su media diagonal cabe en el círculo del grupo, está dentro de todos) y `Disco.lejos_ok` (lo contrario).
-- **Emitido y a mano:** Nada emitido. A mano: grupos de 16 y 256 con un margen de 0,002 px por el redondeo del `float`; los teoremas son sobre enteros y ese margen no está demostrado.
-- **Si falla:** Camino general: cada recorte es un grupo que se mezcla una vez al salir.
-- **PDFs que la rompen** (`python3 pruebas/rotos.py recortes`): concavo, no-cubre, q, par-impar, translucido, pocos.
-- **Tiempos:** en `medidas/resultado.md`. Medidos en un Ryzen 7 4800HS con Linux; el objetivo del plan es para un M1 Pro y **no se ha podido comprobar**.
+- **Condición:** 64 recortes seguidos o más que cuelgan uno de otro. Cada uno es un círculo (8 arcos o más: el contorno no se separa 0,01 px) o un contorno de 64 lados o menos, contando los horizontales, que cierra (una curva cuenta por sus tramos). Coordenadas hasta 16.384 px. Rellenos opacos, Normal, sin máscara, que cubren el lienzo. Un `q Q` sin nada dentro no deja rastro en la lista, así que no corta.
+- **Lo que cuesta comprobarla:** Una mirada por relleno y una pasada por los lados de cada recorte.
+- **Teorema:** `Orden.recorta_ok`: el color de una muestra es el último antes del primer recorte que la deja fuera. `Vueltas.entera_ok`: si todos los lados están más lejos del centro que la media diagonal, el contorno da las mismas vueltas en toda la tesela, y vale con mirar el centro. `Vueltas.tesela_ok`: con un solo lado cerca, a cada parte de su recta las vueltas no cambian, y vale con mirar un punto de cada una. `Vueltas.lejos_ok`: fuera del círculo que lo contiene no hay nada. `Vueltas.horizontal_ok`: los lados horizontales no cuentan. `Disco.tesela_ok`: lo que cabe en el círculo de un grupo está dentro de todos sus recortes.
+- **Emitido y a mano:** Nada emitido. A mano: grupos de 16 y 256, y teselas de 32, 8 y 4 px que heredan solo los recortes que las cruzan. Los teoremas son sobre enteros: los márgenes por el redondeo del `float` (0,002 y 0,01 px) no están demostrados, ni el C.
+- **Si falla:** Camino general: cada recorte es un grupo que se mezcla una vez al salir. También si las capas pasan de 1 GB (muchas cadenas cortas).
+- **PDFs que la rompen** (`python3 pruebas/rotos.py recortes`): los que cortan la cadena o la dejan corta: no-cubre, una-no-cubre, translucido, una-translucida, q, Q-devuelve-el-recorte, Q-justo-tras-64, muchos-lados, lejisimos, pocos, pocas-estrellas. Y los que tienen que entrar y salir bien: estrellas, par-impar, dos-vueltas, formas-mezcladas, lados-horizontales, centro-fuera, hasta-un-punto, q-Q-vacio, q-con-estado-dentro.
+- **Tiempos:** en `medidas/recortes-tandas.md`. Medidos en un Ryzen 7 4800HS con Linux; el objetivo del plan es para un M1 Pro y **no se ha podido comprobar**.
