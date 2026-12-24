@@ -54,7 +54,7 @@ typedef struct Motor { Memoria M; fz_context *ctx; pdf_document *doc; const uint
     VEC(struct Hecha { int num, w, h; Mat m; float fondo[3]; const float *p; }) mascaras;
     VEC(struct Bytes { int num; const uint8_t *p; size_t n; uint8_t *suelta; int64_t ns; }) bytes;
     VEC(struct Coste { int num; double c; }) costes;
-    VEC(struct FunG { int num; Funcion *f; }) funs;
+    VEC(struct FunG { int num; pdf_obj *o; Funcion *f; }) funs;
     struct Motor *fijo;                                   // lo que sirve para otras páginas del documento (los formularios ya leídos), o NULL
     double gasto; int rutas; } Motor;                     // rutas: máscara de las activas (MOTOR_SIN_RUTAS)
 enum { R_PUNTOS = 1, R_RONDAS = 2, R_RECORTES = 4, R_CADENA = 8, R_AGUJAS = 16, R_BUCLE = 32, R_TEXTURAS = 64, R_TROZOS = 128, R_CORRIDO = 256, R_TINTA = 512, R_TODAS = 1023 };
