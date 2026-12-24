@@ -3,6 +3,7 @@
 // Ruta `tinta`: un trazo fino de muchísimos subcaminos, sin guardar sus lados. Cada pieza suma su área en una rejilla de enteros, la del hilo
 // que la saca, y al final se suman las rejillas: con enteros, el reparto y el orden no cambian ni un bit (Tinta.reparto_ok).
 #include "../../motor/motor.h"
+#include "../vuelo/vuelo.h"
 
 enum { MAX_PIEZAS = 1 << 30 };                            // con más, la suma podría no caber en 63 bits (Tinta.cabe_ok)
 static const double UNO = 4294967296.0, LEJOS = 1e38;     // la unidad es 2^-32; más allá de LEJOS, un float ya sería infinito
@@ -83,26 +84,37 @@ int tinta_cerrado(Plano *P, const Pt *q, size_t n, Mat m, Mat inv, double hw) {
 int tinta_cabe(const Lista *L, size_t subs) { const size_t a = (size_t)(L->w + 2) * (size_t)L->h; return subs >= 1u << 15 && a <= 1u << 22 && a <= 64 * subs; }
 void tinta_empieza(Memoria *m, Plano *P, int w, int h) {
     if (!P->d || P->w != w || P->h != h) { P->w = w; P->h = h; P->d = pide(m, (size_t)(w + 2) * (size_t)h * sizeof *P->d); P->viva = pide(m, (size_t)h); }
-    memset(P->viva, 0, (size_t)h); P->n = 0; P->mal = 0;
+    memset(P->viva, 0, (size_t)h); P->n = 0; P->mal = 0; P->ma = NULL;
 }
-typedef struct { const Plano *p; int n, y0, y1, w; float *cob; } Junta;
-enum { FILAS = 16 };
+typedef struct { const Plano *p; int n, y0, y1, w; float *cob; const Malla *const *ma; int nma; double g; uint64_t *suma; } Junta;
+enum { FILAS = TESELA };
 static void junta(void *v, int i, int hilo) {
-    const Junta *J = v; (void)hilo;
-    for (int y = J->y0 + i * FILAS, e = imin(y + FILAS, J->y1); y < e; y++) {
+    const Junta *J = v; const int tw = (J->w + FILAS - 1) / FILAS; const size_t th = (size_t)tw * FILAS * FILAS; uint64_t *H = NULL;
+    for (int k = 0; k < J->nma; k++) for (int x = 0; x < tw; x++) {
+        const uint64_t *t = J->ma[k]->t[i * tw + x]; if (!t) continue;
+        if (!H) { H = J->suma + (size_t)hilo * th; memset(H, 0, th * sizeof *H); }
+        for (int y = 0; y < FILAS; y++) { uint64_t *d = H + y * tw * FILAS + x * FILAS; for (int c = 0; c < FILAS; c++) d[c] += t[y * FILAS + c]; }
+    }
+    for (int y = imax(i * FILAS, J->y0), e = imin(i * FILAS + FILAS, J->y1); y < e; y++) {
         uint64_t *s = NULL; float *c = J->cob + (size_t)(y - J->y0) * (size_t)J->w; const size_t f = (size_t)y * (size_t)(J->w + 2);
         for (int k = 0; k < J->n; k++) { const Plano *p = &J->p[k]; if (!p->d || !p->viva[y]) continue; if (!s) { s = p->d + f; continue; } const uint64_t *o = p->d + f; for (int x = 0; x < J->w; x++) s[x] += o[x]; }
+        if (H) {                                          // las dos sumas, exactas; el grosor se aplica aquí, una vez por píxel
+            const uint64_t *z = H + (y - i * FILAS) * tw * FILAS; uint64_t a = 0;
+            for (int x = 0; x < J->w; x++) { if (s) a += s[x]; const float t = (float)((double)(int64_t)a / UNO + (double)(int64_t)z[x] * J->g); c[x] = t < 2e-5f ? 0 : t > 1 - 2e-5f ? 1 : t; }
+            continue;
+        }
         if (!s) { memset(c, 0, (size_t)J->w * sizeof *c); continue; }
         uint64_t a = 0;
         for (int x = 0; x < J->w; x++) { a += s[x]; const float t = (float)((double)(int64_t)a / UNO); c[x] = t < 2e-5f ? 0 : t > 1 - 2e-5f ? 1 : t; }   // sin los restos, como redondo() en pinta.c
     }
 }
-int tinta_acaba(Memoria *m, const Plano *p, int n, int w, int h, Geo *g) {
-    Junta J = {.p = p, .n = n, .y0 = h, .w = w}; size_t tot = 0; int mal = 0;
+int tinta_acaba(Memoria *m, const Plano *p, int n, const Malla *const *ma, int nma, double grosor, int w, int h, Geo *g) {
+    Junta J = {.p = p, .n = n, .y0 = h, .w = w, .ma = ma, .nma = nma, .g = grosor / HEBRA_UNO, .suma = nma ? pide(m, (size_t)hilos_cuantos() * (size_t)((w + FILAS - 1) / FILAS) * FILAS * FILAS * sizeof(uint64_t)) : NULL}; size_t tot = 0, lados = 0; int mal = 0;
     for (int k = 0; k < n; k++) if (p[k].d) { mal |= p[k].mal; tot += p[k].n; for (int y = 0; y < h; y++) if (p[k].viva[y]) { J.y0 = imin(J.y0, y); J.y1 = imax(J.y1, y + 1); } }
-    if (mal || tot > MAX_PIEZAS) return -1;
+    for (int k = 0; k < nma; k++) { mal |= ma[k]->mal; lados += ma[k]->lados; const int tw = ma[k]->tw; for (int t = 0; t < tw * ((h + FILAS - 1) / FILAS); t++) if (ma[k]->t[t]) { J.y0 = imin(J.y0, t / tw * FILAS); J.y1 = imax(J.y1, imin(h, t / tw * FILAS + FILAS)); } }
+    if (mal || tot > MAX_PIEZAS || lados > (size_t)1 << 31) return -1;
     if (J.y0 >= J.y1) return 0;
-    J.cob = pide(m, (size_t)(J.y1 - J.y0) * (size_t)w * sizeof(float)); reparte((J.y1 - J.y0 + FILAS - 1) / FILAS, junta, &J);
+    J.cob = pide(m, (size_t)(J.y1 - J.y0) * (size_t)w * sizeof(float)); reparte((h + FILAS - 1) / FILAS, junta, &J);
     *g = (Geo){.tipo = G_COB, .factor = 1, .n = 1, .cob = J.cob, .cw = w, .x0 = 0, .y0 = (float)J.y0, .x1 = (float)w, .y1 = (float)J.y1};
     cronica("tinta: %zu piezas, filas %d a %d", tot, J.y0, J.y1); return 1;
 }

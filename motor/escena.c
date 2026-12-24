@@ -60,6 +60,20 @@ const uint8_t *bytes_flujo(Motor *M, pdf_obj *o, size_t *n) {
 }
 // Si algún flujo es grande, se leen todos según se inflan, sin escribir el texto entero. 0: que siga el camino normal.
 static size_t corrido(void) { const char *s = getenv("MOTOR_CORRIDO"); return s ? (size_t)strtoull(s, NULL, 10) : (size_t)4 << 20; }   // desde cuántos bytes comprimidos; la variable es para las pruebas
+static int principio(Motor *M, const Parte *p, int k) {   // los primeros 64 KB de texto, a la ruta vuelo
+    enum { MIRA = 1 << 16 }; fz_context *ctx = M->ctx; uint8_t *t = pide(&M->M, MIRA + 64); size_t n = 0; fz_stream *z = NULL, *s = NULL; fz_var(z); fz_var(s);
+    for (int i = 0; i < k && n < MIRA; i++) {
+        if (!p[i].z) { const size_t m = p[i].n < MIRA - n ? p[i].n : MIRA - n; if (m) memcpy(t + n, p[i].p, m); n += m; }
+        else {
+            fz_try(ctx) { s = fz_open_memory(ctx, p[i].p, p[i].n); z = fz_open_flated(ctx, s, 15); n += fz_read(ctx, z, t + n, MIRA - n); }
+            fz_always(ctx) { fz_drop_stream(ctx, z); fz_drop_stream(ctx, s); z = s = NULL; }
+            fz_catch(ctx) { fz_ignore_error(ctx); return 0; }
+        }
+        if (n < MIRA) t[n++] = '\n';
+    }
+    memset(t + n, 0, 64); return vuelo_mira(M->vuelo, t, n);
+}
+static void letras_listas(Motor *M);
 static int de_corrido(Motor *M, pdf_obj *o, struct Leido *L) {
     fz_context *ctx = M->ctx; if (!(M->rutas & R_CORRIDO)) return 0;
     const size_t gordo = corrido();
@@ -72,8 +86,11 @@ static int de_corrido(Motor *M, pdf_obj *o, struct Leido *L) {
         if (pdf_is_stream(ctx, f) && flujo_crudo(M, f, &z, &nz) && nz >= gordo) p[i] = (Parte){z, nz, 1};
         else { p[i].z = 0; p[i].p = bytes_flujo(M, f, &p[i].n); }
     }
-    const int64_t r = lee_partes(p, k, UINT64_C(4) << 30, &L->l, &L->suelta); if (r < 0) return 0;
-    L->ns = r; cronica("  inflar y leer %.1f MB: %.1f ms, %zu órdenes", (double)L->l.n / 1e6, (ahora_s() - t) * 1e3, L->l.ops); return 1;
+    Cocina co; const int cuece = M->cuece && M->vuelo && principio(M, p, k) && (letras_listas(M), co = vuelo_cocina(M, M->vuelo), 1);
+    const int64_t r = lee_partes(p, k, UINT64_C(4) << 30, &L->l, &L->suelta, cuece ? &co : NULL); if (r < 0) return 0;
+    L->ns = r; cronica("  inflar y leer %.1f MB: %.1f ms, %zu órdenes", (double)L->l.n / 1e6, (ahora_s() - t) * 1e3, L->l.ops);
+    if (cuece) { size_t mo = 0, he = 0; for (int i = 0; i < L->l.ntr; i++) { const Tramo *T = &L->l.tr[i]; mo += T->nmo; for (int j = 0; j < T->nhe; j++) he += T->he[j].subs; } if (mo + he) cronica("vuelo: %zu motas, %zu hebras", mo, he); }
+    return 1;
 }
 // Los flujos pequeños de una lista, inflados a la vez. Al que no quepa en lo previsto o no cuadre lo inflará MuPDF, que además lo repara.
 typedef struct { const uint8_t *z; uint8_t *sal; size_t nz, cap; int64_t n; } Chico;
@@ -176,7 +193,7 @@ static Fuente *fuente(Motor *M, pdf_obj *res, const char *nombre) {
     const int num = pdf_to_num(ctx, o);
     if (!pdf_is_dict(ctx, o)) FALLA("fuente que no está");
     if (num && M->fijo) M = M->fijo;
-    for (size_t i = 0; num && i < M->fuentes.n; i++) if (M->fuentes.v[i]->num == num) return M->fuentes.v[i];
+    for (size_t i = 0; num && i < M->fuentes.n; i++) if (M->fuentes.v[i]->num == num) { if (!M->fuentes.v[i]->uno) FALLA("fuente que dibuja la reserva"); return M->fuentes.v[i]; }
     if (pdf_name_eq(ctx, pdf_dict_get(ctx, o, PDF_NAME(Subtype)), PDF_NAME(Type3))) FALLA("fuente Type3");
     Fuente *F = pide0(&M->M, sizeof *F); F->num = num; F->de = M;
     pdf_resource_stack rs = {NULL, res};
@@ -186,6 +203,65 @@ static Fuente *fuente(Motor *M, pdf_obj *res, const char *nombre) {
     if (!f || F->f->wmode || fl->fake_bold || fl->fake_italic || fl->ft_stretch || (fl->ft_substitute && strcmp(pdf_to_name(ctx, pdf_dict_get(ctx, o, PDF_NAME(BaseFont))), "Helvetica"))) FALLA("fuente que dibuja la reserva");
     F->uno = pide0(&M->M, 256 * sizeof(Glifo));
     return F;
+}
+
+// Un código de la cadena. En un hilo que no puede tocar MuPDF, solo los que ya se han sacado.
+static Glifo *glifo(Motor *M, int suelto, Fuente *F, const uint8_t *b, const uint8_t *fin, int *pk, int *pcorto) {
+    fz_context *ctx = M->ctx; unsigned cod = 0; const int k = *pk = pdf_decode_cmap(F->f->encoding, (unsigned char *)(uintptr_t)b, (unsigned char *)(uintptr_t)fin, &cod);
+    if (k <= 0) FALLA("código de texto raro");
+    const int corto = *pcorto = k == 1 && cod < 256; Glifo *G = NULL;
+    if (corto && F->uno[cod].hay) return &F->uno[cod];
+    if (suelto) FALLA("glifo sin sacar");
+    const int cid = pdf_lookup_cmap(F->f->encoding, cod); if (cid < 0) FALLA("código sin glifo");
+    const int gid = pdf_font_cid_to_gid(ctx, F->f, cid); if (gid < 0) FALLA("código sin glifo");
+    if (corto) { saca_glifo(F->de, F, gid, cid, G = &F->uno[cod]); return G; }
+    for (size_t j = 0; j < F->otros.n; j++) if (F->otros.v[j].gid == gid) return &F->otros.v[j].g;
+    if (F->otros.n > 4096) FALLA("demasiados glifos");
+    const size_t j = F->otros.n; (void)EMPUJA(&F->de->M, F->otros); F->otros.v[j].gid = gid; saca_glifo(F->de, F, gid, cid, G = &F->otros.v[j].g); return G;
+}
+int letras_de(const Fuente *F, const Letra *t, double cuerpo, Mat *tm, const Mat *m, const uint8_t *b, size_t n, int w, int h, Mota *o) {
+    if (t->tr) return 0;
+    enum { TINTAS = 64 }; struct { double x0, y0, x1, y1, d; } c[TINTAS]; int nc = 0;
+    const Mat B = por(*tm, *m), A = por((Mat){cuerpo * t->tz, 0, 0, cuerpo, 0, t->ts}, B); const double dA = fabs(det(A)); double u = 0, x0 = 1e30, y0 = 1e30, x1 = -1e30, y1 = -1e30, tinta = 0;
+    for (size_t i = 0; i < n; i++) {
+        const Glifo *G = &F->uno[b[i]]; if (!G->hay) return -1;
+        if (G->n && G->area > 0) {
+            const double e = A.e + u * B.a, f = A.f + u * B.b, ax = A.a * G->x0, bx = A.a * G->x1, cx = A.c * G->y0, dx = A.c * G->y1, ay = A.b * G->x0, by = A.b * G->x1, cy = A.d * G->y0, dy = A.d * G->y1;
+            const double p = e + dmin(ax, bx) + dmin(cx, dx), q = e + dmax(ax, bx) + dmax(cx, dx), r = f + dmin(ay, by) + dmin(cy, dy), s = f + dmax(ay, by) + dmax(cy, dy);
+            x0 = dmin(x0, p); x1 = dmax(x1, q); y0 = dmin(y0, r); y1 = dmax(y1, s); if (nc == TINTAS || !(q - p < 1.5 && s - r < 1.5 && x1 - x0 <= 2 && y1 - y0 <= 2)) return 0;
+            const double a = G->area * dA, k = dmax((q - p) * (s - r), 1e-30); tinta += dmin(a, k); c[nc].x0 = p; c[nc].y0 = r; c[nc].x1 = q; c[nc].y1 = s; c[nc++].d = dmin(1, a / k);
+        }
+        u += (G->ancho * cuerpo + t->tc + (b[i] == 32 ? t->tw : 0)) * t->tz;
+    }
+    o->w = o->h = 0; o->pad = 0;
+    if (nc && !(x1 <= 0 || y1 <= 0 || x0 >= w || y0 >= h)) {   // si no, vacía o fuera
+        if (!(x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h && isfinite(tinta))) return 0;
+        const int x = (int)x0, y = (int)y0; double v[4] = {0}; if (x1 > x + 2 || y1 > y + 2) return 0;
+        if (dmax(x1 - x0, y1 - y0) < 0.5) { nc = 1; c[0].x0 = x0; c[0].y0 = y0; c[0].x1 = x1; c[0].y1 = y1; c[0].d = dmin(1, tinta / dmax((x1 - x0) * (y1 - y0), 1e-30)); }   // como hace escribe()
+        for (int i = 0; i < nc; i++) {
+            const double X[2] = {dmax(dmin(c[i].x1, x + 1) - c[i].x0, 0), dmax(c[i].x1 - dmax(c[i].x0, x + 1), 0)}, Y[2] = {dmax(dmin(c[i].y1, y + 1) - c[i].y0, 0), dmax(c[i].y1 - dmax(c[i].y0, y + 1), 0)};
+            for (int k = 0; k < 4; k++) v[k] += c[i].d * X[k & 1] * Y[k >> 1];
+        }
+        o->x = (int16_t)x; o->y = (int16_t)y; o->w = (uint8_t)(x + 1 < w ? 2 : 1); o->h = (uint8_t)(y + 1 < h ? 2 : 1);
+        for (int k = 0; k < 4; k++) { const float z = (float)v[k]; o->c[k] = z < 2e-5f ? 0 : z > 1 - 2e-5f ? 1 : z; }
+    }
+    *tm = por((Mat){1, 0, 0, 1, u, 0}, *tm); return 1;
+}
+static void letras_listas(Motor *M) {                     // las fuentes de la página con los códigos de un byte, para usarlas desde los hilos
+    fz_context *ctx = M->ctx; pdf_obj *d = da(M, M->res, "Font"); const int n = pdf_dict_len(ctx, d); const double t = ahora_s(); int k = 0; if (n > 8) return;
+    for (int i = 0; i < n; i++) {
+        const char *nom = pdf_to_name(ctx, pdf_dict_get_key(ctx, d, i)); Fuente *F = NULL; fz_var(F);
+        fz_try(ctx) {
+            F = fuente(M, M->res, nom);
+            for (int c = 0; c < 256; c++) {               // los que fallan se quedan sin sacar: quien los use irá por el camino normal
+                const uint8_t b = (uint8_t)c; unsigned cod = 0; if (F->uno[c].hay || pdf_decode_cmap(F->f->encoding, (unsigned char *)(uintptr_t)&b, (unsigned char *)(uintptr_t)&b + 1, &cod) != 1 || cod != (unsigned)c) continue;
+                const int cid = pdf_lookup_cmap(F->f->encoding, cod), gid = cid < 0 ? -1 : pdf_font_cid_to_gid(ctx, F->f, cid); if (gid >= 0) saca_glifo(F->de, F, gid, cid, &F->uno[c]);
+            }
+        }
+        fz_catch(ctx) { fz_ignore_error(ctx); F = NULL; }
+        if (F) { vuelo_fuente(M->vuelo, nom, F); k++; }
+    }
+    if (n) cronica("  %d fuentes de %d preparadas: %.1f ms", k, n, (ahora_s() - t) * 1e3);
 }
 
 // ---- estado gráfico
@@ -204,6 +280,7 @@ typedef struct {
     int recorte, bt; Mat tm, tlm;
     VEC(Pt) q; VEC(struct Sub { size_t i, n; int cerrado; }) s;   // aplanado
     VEC(Seg) seg; VEC(Caja) caj;
+    VEC(const Malla *) heb; size_t nheb; Metrica mk;      // los cerrados del path que ya vienen sumados, y cuántos son
     Plano *tin, pl;                                       // tin: si no es NULL, las piezas del trazo van a esa rejilla y no a caj ni a seg
     Lexico const *l;
 } Int;
@@ -470,6 +547,7 @@ static void marco_recto(Int *I, const double R[4], double hx, double hy) {
 }
 // Un subcamino fino y cerrado a la rejilla. Lo llaman el camino en serie y el atajo de las tajadas: tienen que salir los mismos enteros.
 static void cerrado_fino(Int *I, const Pt *q, size_t n, Mat m, Mat inv, double hw, double sx, double sy) {
+    if (I->tin->ma && hebra_pon(I->tin->ma, q, n, &I->mk)) return;
     double R[4]; const int recta = (m.b == 0 && m.c == 0) || (m.a == 0 && m.d == 0);
     if (recta && es_caja(q, n, R)) tinta_marco(I->tin, R, hw * (m.b == 0 ? sx : sy), hw * (m.b == 0 ? sy : sx));
     else if (!tinta_cerrado(I->tin, q, n, m, inv, hw) && I->g.cap == 1) disco(I, q[0], m, hw);
@@ -530,17 +608,24 @@ static int con_tinta(const Int *I, size_t subs) {
     const Gs *g = &I->g; Mat inv; if (!(I->M->rutas & R_TINTA) || I->L->celda || !tinta_cabe(I->L, subs) || !inversa(g->m, &inv)) return 0;
     return (g->w > 0 ? g->w : 1 / escala_de(g->m)) * dmax(hypot(g->m.a, g->m.b), hypot(g->m.c, g->m.d)) <= 0.75;   // `fino` en trazo_piezas
 }
-static void tinta_fin(Int *I, const Plano *p, int n, float factor) {
-    Motor *M = I->M; Geo G; const int r = tinta_acaba(&M->M, p, n, I->L->w, I->L->h, &G);
+// Más fino aún: los subcaminos cerrados se suman por su eje. También solo depende del estado, o los cortes entre hilos se notarían.
+static int con_hebras(Int *I) { return (I->M->rutas & R_VUELO) && !I->g.ng && hebra_grosor(I->g.m, I->g.w) && hebra_metrica(I->g.m, &I->mk); }
+static _Noreturn void desdice(Int *I, const char *t) { I->M->desdice = 1; falla(&I->M->M, t); }
+static void *pide0_malla(void *m, size_t n) { return pide0(m, n); }
+static void malla_de(Int *I, Memoria *m) { Malla *M = pide(m, sizeof *M); *M = malla_nueva(I->L->w, I->L->h, pide0_malla, &I->M->M); I->pl.ma = M; }
+static void tinta_fin(Int *I, const Plano *p, int n, float factor, const Malla *const *ma, int nma) {
+    Motor *M = I->M; Geo G; const int r = tinta_acaba(&M->M, p, n, ma, nma, I->g.w * escala_de(I->g.m), I->L->w, I->L->h, &G);
     if (r < 0) FALLA("coordenadas sin sentido");
     if (r) { G.factor = factor; dibuja(I, &G, 1); }
 }
 static void trazo(Int *I) {
     float f; int fino; size_t subs = 0; I->caj.n = I->seg.n = 0; I->tin = NULL;
-    if (I->c.n >= 1u << 15) for (size_t i = 0; i < I->c.n; i++) subs += I->c.v[i] == 'm';
-    if (!con_tinta(I, subs)) { if (trazo_piezas(I, &f, &fino)) trazo_fin(I, f, fino); return; }
-    tinta_empieza(&I->M->M, &I->pl, I->L->w, I->L->h); I->tin = &I->pl;
-    const int hay = trazo_piezas(I, &f, &fino); I->tin = NULL; if (hay) tinta_fin(I, &I->pl, 1, f);
+    if (I->c.n >= 1u << 15 || I->heb.n) for (size_t i = 0; i < I->c.n; i++) subs += I->c.v[i] == 'm';
+    subs += I->nheb; const int tinta = con_tinta(I, subs), hebras = tinta && con_hebras(I); if (I->heb.n && !hebras) desdice(I, "el trazo no era de hebras");
+    if (!tinta) { if (trazo_piezas(I, &f, &fino)) trazo_fin(I, f, fino); return; }
+    tinta_empieza(&I->M->M, &I->pl, I->L->w, I->L->h); I->tin = &I->pl; if (hebras) { malla_de(I, &I->M->M); EMPUJA(&I->M->M, I->heb) = I->pl.ma; }
+    const int hay = trazo_piezas(I, &f, &fino); I->tin = NULL; if (hay) tinta_fin(I, &I->pl, 1, f, I->heb.v, (int)I->heb.n);
+    I->heb.n = I->nheb = 0;
 }
 // ---- a la lista
 static int fuera(const Lista *L, const Geo *g) { return g->tipo != G_TODO && (!(g->x1 > 0) || !(g->y1 > 0) || !(g->x0 < (float)L->w) || !(g->y0 < (float)L->h)); }
@@ -580,8 +665,21 @@ static Fuente *fuente_de(Int *I, const char *nom) {
 enum { LETRAS = 1 << 20 };
 static uint8_t *letras(Int *I) { return I->let ? I->let : (I->let = pide(&I->M->M, LETRAS)); }   // solo si hay texto: en 16 hilos, estrenarlo siempre cuesta 3 ms
 static void punto(Int *I, double x, double y, Pt *p) { aplica(&I->g.m, x, y, &p->x, &p->y); }
+static void motas(Int *I, const Mota *q, size_t n) {
+    Geo g = {.tipo = G_MOTAS, .factor = 1, .n = n, .v = q}; float *f = n > 64 ? pide(&I->M->M, (n + 63) / 64 * 8) : NULL; int x0 = INT32_MAX, y0 = INT32_MAX, x1 = 0, y1 = 0;
+    for (size_t a = 0; a < n; a += 64) {
+        int ya = INT32_MAX, yb = 0; for (size_t i = a; i < n && i < a + 64; i++) { x0 = imin(x0, q[i].x); x1 = imax(x1, q[i].x + q[i].w); ya = imin(ya, q[i].y); yb = imax(yb, q[i].y + q[i].h); }
+        if (f) { f[a / 64 * 2] = (float)ya; f[a / 64 * 2 + 1] = (float)yb; }
+        y0 = imin(y0, ya); y1 = imax(y1, yb);
+    }
+    g.filas = f; g.x0 = (float)x0; g.y0 = (float)y0; g.x1 = (float)x1; g.y1 = (float)y1; const uint8_t cs = I->g.cs[0]; I->g.cs[0] = 3; dibuja(I, &g, 0); I->g.cs[0] = cs;
+}
 static void acaba(Int *I, int rel, int tra, int parimpar) {
+    if (RARO(I->heb.n) && (rel || !tra || I->recorte)) desdice(I, "el path no era un trazo de hebras");
     Geo g; int hay = -1;
+    if (rel && !tra && !I->recorte && !I->L->celda && I->g.cs[0] != 9 && (I->M->rutas & R_VUELO) && I->L->w <= INT16_MAX && I->L->h <= INT16_MAX) {   // lo mismo que hace el cocinero, o el dibujo dependería de los cortes
+        Mota *q, m; if (mota_de(I->c.v, I->c.n, I->p.v, I->L->w, I->L->h, &m)) { memcpy(m.rgb, I->g.rgb[0], 12); q = pide(&I->M->M, sizeof m); *q = m; motas(I, q, 1); I->c.n = I->p.n = 0; return; }
+    }
     if (rel) { const int ex = prolonga_path(I); hay = relleno(I, parimpar, &g); if (ex) { Pt *p = I->p.v; I->p.v = I->pb.v; I->pb.v = p; const size_t cap = I->p.cap; I->p.cap = I->pb.cap; I->pb.cap = cap; } if (hay) dibuja(I, &g, 0); }
     if (tra) { if (rel && (I->g.ca[1] < 1 || I->g.modo)) falla(&I->M->M, "relleno y trazo transparentes"); trazo(I); }
     if (I->recorte) {
@@ -635,28 +733,20 @@ static size_t arg_cadena(Motor *M, Arg *a, uint8_t *b, size_t cap) {
     FALLA("cadena sin cerrar");
 }
 static void escribe(Int *I, const uint8_t *b, size_t n) {
-    Motor *M = I->M; fz_context *ctx = M->ctx; Gs *g = &I->g; Fuente *F = g->f;
+    Motor *M = I->M; Gs *g = &I->g; Fuente *F = g->f;
     if (!F) FALLA("texto sin fuente");
     if (!I->bt) FALLA("texto fuera de BT");
     if (g->tr) FALLA("modo de texto");
     const Mat cm = {g->cuerpo * g->tz, 0, 0, g->cuerpo, 0, g->ts};
     I->caj.n = I->seg.n = 0; I->c.n = I->p.n = 0;
+    if ((M->rutas & R_VUELO) && !I->L->celda && g->cs[0] != 9 && I->L->w <= INT16_MAX && I->L->h <= INT16_MAX) {   // lo mismo que hace el cocinero
+        const Letra t = {g->tc, g->tw, g->tz, g->ts, 0}; Mota m; int r = letras_de(F, &t, g->cuerpo, &I->tm, &g->m, b, n, I->L->w, I->L->h, &m);
+        if (r < 0) { for (size_t i = 0; i < n;) { int k, corto; glifo(M, I->suelto, F, b + i, b + n, &k, &corto); i += (size_t)k; } r = letras_de(F, &t, g->cuerpo, &I->tm, &g->m, b, n, I->L->w, I->L->h, &m); }
+        if (r == 1) { if (m.w) { memcpy(m.rgb, g->rgb[0], 12); Mota *q = pide(&M->M, sizeof m); *q = m; motas(I, q, 1); } return; }
+    }
     double mx0 = 1e30, my0 = 1e30, mx1 = -1e30, my1 = -1e30, mt = 0;   // si la cadena entera es menor que medio píxel
     for (size_t i = 0; i < n;) {
-        unsigned cod = 0; Glifo *G; const int k = pdf_decode_cmap(F->f->encoding, (unsigned char *)(uintptr_t)(b + i), (unsigned char *)(uintptr_t)(b + n), &cod);
-        if (k <= 0) FALLA("código de texto raro");
-        const int corto = k == 1 && cod < 256;
-        if (corto && F->uno[cod].hay) G = &F->uno[cod];
-        else {
-            if (I->suelto) FALLA("glifo sin sacar");
-            const int cid = pdf_lookup_cmap(F->f->encoding, cod); if (cid < 0) FALLA("código sin glifo");
-            const int gid = pdf_font_cid_to_gid(ctx, F->f, cid); if (gid < 0) FALLA("código sin glifo");
-            if (corto) saca_glifo(F->de, F, gid, cid, G = &F->uno[cod]);
-            else {
-                G = NULL; for (size_t j = 0; j < F->otros.n; j++) if (F->otros.v[j].gid == gid) { G = &F->otros.v[j].g; break; }
-                if (!G) { if (F->otros.n > 4096) FALLA("demasiados glifos"); size_t j = F->otros.n; (void)EMPUJA(&F->de->M, F->otros); F->otros.v[j].gid = gid; saca_glifo(F->de, F, gid, cid, G = &F->otros.v[j].g); }
-            }
-        }
+        int k, corto; Glifo *G = glifo(M, I->suelto, F, b + i, b + n, &k, &corto);
         if (G->n && G->area > 0) {
             const Mat t = por(por(cm, I->tm), g->m); double x0 = 1e30, y0 = 1e30, x1 = -1e30, y1 = -1e30;
             for (int j = 0; j < 4; j++) { double x, y; aplica(&t, j & 1 ? G->x1 : G->x0, j & 2 ? G->y1 : G->y0, &x, &y); x0 = dmin(x0, x); y0 = dmin(y0, y); x1 = dmax(x1, x); y1 = dmax(y1, y); }
@@ -775,7 +865,7 @@ static void con_objeto(Int *I, const char *nombre) {
     const Lexico *l = contenido_de(M->fijo ? M->fijo : M, o); M->gasto += (double)l->ops;
     if (M->gasto > 2e8) FALLA("demasiado trabajo");
     // Sin grupo: sus órdenes, aquí mismo y con el estado que hay.
-    Int J = *I; J.tin = NULL; J.pl = (Plano){0}; J.res = res; J.base = m; J.g.m = m; memset(&J.pila, 0, sizeof J.pila); memset(&J.c, 0, sizeof J.c); memset(&J.p, 0, sizeof J.p);
+    Int J = *I; memset(&J.heb, 0, sizeof J.heb); J.nheb = 0; J.tin = NULL; J.pl = (Plano){0}; J.res = res; J.base = m; J.g.m = m; memset(&J.pila, 0, sizeof J.pila); memset(&J.c, 0, sizeof J.c); memset(&J.p, 0, sizeof J.p);
     memset(&J.q, 0, sizeof J.q); memset(&J.s, 0, sizeof J.s); memset(&J.seg, 0, sizeof J.seg); memset(&J.caj, 0, sizeof J.caj); J.recorte = J.bt = 0; J.l = l; J.nom = NULL;
     double r[4]; pdf_obj *bb = da(M, o, "BBox"); if (pdf_array_len(ctx, bb) != 4) FALLA("formulario sin caja");
     for (int i = 0; i < 4; i++) r[i] = num_de(M, pdf_array_get(ctx, bb, i));
@@ -811,7 +901,7 @@ static void racha(Int *I, const float *p0, uint32_t n) {
 // Un punto que el lector no ha visto como tal (partido entre dos tramos, o el primero de un tramo): si no entra en su racha, los dos trozos de
 // racha se mezclarían como si se pisaran al azar, y lo macizo dejaría ver el fondo.
 static int punto_suelto(Int *I) {
-    if (I->c.n != 2 || I->c.v[0] != 'm' || I->c.v[1] != 'l' || I->p.v[0].x != I->p.v[1].x || I->p.v[0].y != I->p.v[1].y || I->recorte || I->g.ng || I->g.cap != 1) return 0;
+    if (I->c.n != 2 || I->heb.n || I->c.v[0] != 'm' || I->c.v[1] != 'l' || I->p.v[0].x != I->p.v[1].x || I->p.v[0].y != I->p.v[1].y || I->recorte || I->g.ng || I->g.cap != 1) return 0;
     const float x = (float)I->ul.x, y = (float)I->ul.y; if ((double)x != I->ul.x || (double)y != I->ul.y) return 0;
     I->c.n = I->p.n = 0; racha(I, guarda(I->M, (float[]){x, y}, 8), 1); return 1;
 }
@@ -842,16 +932,29 @@ static void ejecuta_(Int *I, Sitio de, Sitio a_) {        // las órdenes desde 
             case O_re: PIDE(4);
                 for (int k = 0; k < 4; k++) { punto(I, v[0] + (k == 1 || k == 2 ? v[2] : 0), v[1] + (k > 1 ? v[3] : 0), &a); if (!k) I->ini = a; EMPUJA(&M->M, I->c) = k ? 'l' : 'm'; EMPUJA(&M->M, I->p) = a; }
                 EMPUJA(&M->M, I->c) = 'h'; I->a = I->ini; break;
+            case O_HEBRAS: {
+                PIDE(1); const Hebras *H = T->he + (size_t)v[0]; if (!vuelo_vale(M->vuelo, I->L, g->m, H->m) || H->ma.mal) desdice(I, "los trozos no empezaban con la matriz supuesta, o no cabían");
+                EMPUJA(&M->M, I->heb) = &H->ma; I->nheb += H->subs; break;
+            }
             case O_W: I->recorte = 1; break;
             case O_Wx: I->recorte = 2; break;
             case O_n: acaba(I, 0, 0, 0); break;
             case O_f: acaba(I, 1, 0, 0); break;
             case O_fx: acaba(I, 1, 0, 1); break;
-            case O_s: if (I->c.n) EMPUJA(&M->M, I->c) = 'h'; /* sigue */ __attribute__((fallthrough));
+            case O_s: if (I->heb.n && I->c.n && I->c.v[I->c.n - 1] != 'h') desdice(I, "no se sabe qué subcamino se cierra"); if (I->c.n) EMPUJA(&M->M, I->c) = 'h'; /* sigue */ __attribute__((fallthrough));
             case O_S: if (o.op == O_s || !punto_suelto(I)) acaba(I, 0, 1, 0); break;
             case O_b: case O_bx: if (I->c.n) EMPUJA(&M->M, I->c) = 'h'; __attribute__((fallthrough));
             case O_B: case O_Bx: acaba(I, 1, 1, o.op == O_bx || o.op == O_Bx); break;
-            case O_PUNTOS: { const float *p0 = pt; pt += 2 * (size_t)o.n; if (I->c.n) FALLA("puntos en medio de un path"); racha(I, p0, o.n); break; }
+            case O_PUNTOS: { const float *p0 = pt; pt += 2 * (size_t)o.n; if (I->c.n || I->heb.n) FALLA("puntos en medio de un path"); racha(I, p0, o.n); break; }
+            case O_MOTAS:
+                PIDE(1); {
+                    const Rachas *R = T->ra + (size_t)v[0]; Mota *q = T->mo + R->ini;
+                    if (I->c.n || I->heb.n || (R->texto && I->bt) || (R->hereda && g->cs[0] == 9) || !vuelo_vale(M->vuelo, I->L, g->m, R->m)) desdice(I, "los trozos no empezaban con la matriz supuesta");
+                    if (R->texto && !(R->t.tc == g->tc && R->t.tw == g->tw && R->t.tz == g->tz && R->t.ts == g->ts && R->t.tr == g->tr)) desdice(I, "los trozos no empezaban con el estado de texto supuesto");
+                    if (R->hereda) for (size_t k = 0; k < R->n && q[k].pad; k++) memcpy(q[k].rgb, g->rgb[0], 12);   // las primeras; en cuanto se pone un color, ya se sabe
+                    if (R->n) motas(I, q, R->n);
+                }
+                break;
             case O_q: PIDE(0); if (I->pila.n > 100000) FALLA("demasiados q"); EMPUJA(&M->M, I->pila) = *g; break;
             case O_Q: PIDE(0); if (!I->pila.n) FALLA("Q de más"); *g = I->pila.v[--I->pila.n]; break;
             case O_cm: PIDE(6); g->m = por((Mat){v[0], v[1], v[2], v[3], v[4], v[5]}, g->m); break;
@@ -930,7 +1033,7 @@ static void ejecuta_(Int *I, Sitio de, Sitio a_) {        // las órdenes desde 
 #include <setjmp.h>
 enum { H_w, H_J, H_j, H_M, H_d, H_Tf, H_Tc, H_Tw, H_Tz, H_TL, H_Tr, H_Ts, H_cs, H_CS, H_sc, H_SC, HUECOS };
 typedef struct { Sitio h[HUECOS]; uint32_t hay; size_t cm0; } Nivel_;   // de un nivel de la pila: la última orden de cada clase
-typedef struct { Sitio ini, fin; int mal, hecho, hilo, firmado; const char *por; size_t quita, nn, ncm, pinta; Nivel_ *n; Sitio *cm; Gs g, *pila; size_t np, d0, d1; const Dib *dv; Sitio path; uint32_t subs; } Trozo;   // sus dibujos: dv[d0..d1); path: dónde empieza el último path; subs: sus comienzos de subcamino en el último tramo
+typedef struct { Sitio ini, fin; int mal, hecho, hilo, firmado; const char *por; size_t quita, nn, ncm, pinta; Nivel_ *n; Sitio *cm; Gs g, *pila; size_t np, d0, d1; const Dib *dv; Sitio path; uint32_t subs; size_t heb; } Trozo;   // sus dibujos: dv[d0..d1); path: dónde empieza el último path; subs: sus comienzos de subcamino en el último tramo
 typedef struct { Motor M; Lista L; Int I; jmp_buf salto; } Peon;
 typedef struct { Int *I; const Lexico *l; Sitio *corte; Trozo *t; int *pend; Peon *peon; Dib *d; size_t *base; uint32_t *subs; } Faena;   // subs: comienzos de subcamino de cada tramo que cae entero en un trozo
 enum { NIVELES = 128, CMS = 1024, HONDO = 1000 };
@@ -945,20 +1048,20 @@ static int hueco_de(int op) {
     return -1;
 }
 EN_LINEA void sigue(Sitio *s, const Orden *o) { s->io++; s->iv += o->txt ? 2 : o->op == O_PUNTOS ? 0 : o->n; if (o->op == O_PUNTOS) s->ip += 2 * (size_t)o->n; }
-static int de_path(int op) { return op == O_m || op == O_l || op == O_c || op == O_v || op == O_y || op == O_h || op == O_re; }
+static int de_path(int op) { return op == O_m || op == O_l || op == O_c || op == O_v || op == O_y || op == O_h || op == O_re || op == O_HEBRAS; }
 static void corta(void *c, int i, int h) {                // el primer sitio del tramo donde no parece haber un path ni un texto a medias
     Faena *F = c; const Tramo *T = &F->l->tr[i]; Sitio s = {i, 0, 0, 0}; (void)h;
-    while (s.io < T->no) { const Orden *o = &T->o[s.io]; sigue(&s, o); if (o->op == O_ET || (o->op >= O_n && o->op <= O_bx)) { F->corte[i] = s; return; } }
+    while (s.io < T->no) { const Orden *o = &T->o[s.io]; sigue(&s, o); if (o->op == O_ET || o->op == O_MOTAS || (o->op >= O_n && o->op <= O_bx)) { F->corte[i] = s; return; } }
     F->corte[i].it = -1;
 }
 static void resume_trozo(void *c, int i, int h) {
-    Faena *F = c; Trozo *t = &F->t[i]; (void)h; Nivel_ *n = &t->n[0]; n->hay = 0; n->cm0 = 0; t->nn = 1; Sitio tras = t->ini; t->path = t->ini;
+    Faena *F = c; Trozo *t = &F->t[i]; (void)h; Nivel_ *n = &t->n[0]; n->hay = 0; n->cm0 = 0; t->nn = 1; size_t heb = 0; Sitio tras = t->ini; t->path = t->ini;
     for (int it = t->ini.it; it < F->l->ntr && it <= t->fin.it; it++) {
         const Tramo *T = &F->l->tr[it]; Sitio s = it == t->ini.it ? t->ini : (Sitio){it, 0, 0, 0}; const size_t hasta = it == t->fin.it ? t->fin.io : T->no; uint32_t subs = 0;
         while (s.io < hasta) {
             const Orden *o = &T->o[s.io]; const Sitio aqui = s; sigue(&s, o);
-            const int op = o->op; if (de_path(op)) { subs += op == O_m || op == O_re; continue; }
-            t->path = tras; tras = s; const int u = hueco_de(op); t->pinta += (op >= O_f && op <= O_bx) || op == O_Tj || op == O_TJ;
+            const int op = o->op; if (op == O_HEBRAS) heb += T->he[(size_t)T->num[aqui.iv]].subs; if (de_path(op)) { subs += op == O_m || op == O_re; continue; }
+            t->path = tras; tras = s; t->heb = heb; heb = 0; const int u = hueco_de(op); t->pinta += op == O_MOTAS || (op >= O_f && op <= O_bx) || op == O_Tj || op == O_TJ;
             if (u >= 0) {
                 if ((u == H_sc || u == H_SC) && o->txt) goto mal;                     // un patrón: lo busca MuPDF
                 n->h[u] = aqui; n->hay |= 1u << u; if (u == H_cs || u == H_CS) n->hay &= ~(1u << (u + 2));   // elegir espacio quita el color
@@ -976,11 +1079,11 @@ mal: t->mal = 1; t->por = t->nn >= NIVELES || t->ncm >= CMS ? "estado demasiado 
 }
 static _Noreturn void lanza_peon(void *q, const char *m) { (void)m; longjmp(((Peon *)q)->salto, 1); }
 static void faena(Faena *F, Peon *P, Trozo *t, int h) {   // interpreta un trozo entero en la lista de P
-    Int *I = &P->I; t->hilo = h; t->d0 = P->L.d.n; I->g = t->g; I->pila.n = 0; I->c.n = I->p.n = 0; I->recorte = I->bt = 0;
+    Int *I = &P->I; t->hilo = h; t->d0 = P->L.d.n; I->g = t->g; I->pila.n = 0; I->c.n = I->p.n = I->heb.n = I->nheb = 0; I->recorte = I->bt = 0;
     for (size_t k = 0; k < t->np; k++) EMPUJA(&P->M.M, I->pila) = t->pila[k];
     ejecuta_(I, t->ini, t->fin);
     t->d1 = P->L.d.n; t->dv = P->L.d.v; t->hecho = 1;
-    if (t->fin.it < F->l->ntr && (I->c.n || I->bt || I->recorte)) t->mal = 1;          // el siguiente supuso lo que no era
+    if (t->fin.it < F->l->ntr && (I->c.n || I->heb.n || I->bt || I->recorte)) t->mal = 1;          // el siguiente supuso lo que no era
 }
 static void en_hilo(void *c, int i, int h) {
     Faena *F = c; Trozo *t = &F->t[F->pend[i]]; Peon *P = &F->peon[h]; P->I.tin = NULL; P->L.d.v = F->d + F->base[F->pend[i]]; P->L.d.n = 0; P->L.d.cap = t->pinta;   // en su sitio de la lista; si no cabe, crece aparte
@@ -997,7 +1100,7 @@ static void junta(void *c, int i, int h) {
 // Un path que ocupa varios tramos acaba siendo un trozo él solo, y los demás hilos lo esperarían. Si solo se traza, se parte donde empieza un
 // subcamino: las piezas de cada uno no dependen de los otros, y pegadas en orden son las mismas que trazándolo entero.
 typedef struct { Sitio a, b; Caja *caj; Seg *seg; size_t ncaj, nseg, icaj, iseg, cupo; float factor; int fino, bien; } Tajada;
-typedef struct { Faena *F; const Gs *g; Tajada *t; int n, cierra, tinta; Caja *caj; Seg *seg; } Largo;
+typedef struct { Faena *F; const Gs *g; Tajada *t; int n, cierra, tinta, hebras; Caja *caj; Seg *seg; } Largo;
 enum { LOTE = 4096 };                                     // órdenes de un lote: sus puntos, aplanados y todo, caben en la L2
 static Sitio otro_lote(const Lexico *l, Sitio s, Sitio b) {   // el primer comienzo de subcamino a LOTE órdenes o más de `s`, o `b`
     for (size_t k = 0; s.it < b.it || (s.it == b.it && s.io < b.io);) {
@@ -1042,7 +1145,7 @@ static int mismo(Sitio a, Sitio b) { return a.it == b.it && a.io == b.io; }
 static void taja(void *c, int i, int h) {
     Largo *G = c; Tajada *t = &G->t[i]; Peon *P = &G->F->peon[h]; Int *I = &P->I;
     if (setjmp(P->salto)) { I->tin = NULL; memset(&I->caj, 0, sizeof I->caj); memset(&I->seg, 0, sizeof I->seg); return; }
-    I->g = *G->g; I->pila.n = 0; I->c.n = I->p.n = 0; I->recorte = I->bt = 0; I->seg.n = 0; I->caj.n = 0; I->tin = G->tinta ? &I->pl : NULL;
+    I->g = *G->g; I->pila.n = 0; I->c.n = I->p.n = 0; I->recorte = I->bt = 0; I->seg.n = 0; I->caj.n = 0; I->tin = G->tinta ? &I->pl : NULL; I->mk = G->F->peon[hilos_cuantos()].I.mk;
     if (!G->tinta) { I->caj.v = G->caj + t->icaj; I->caj.cap = t->cupo; }   // en su sitio; si no cabe, crece aparte
     for (Sitio a = t->a;;) {
         a = rectangulos(I, G->F->l, a, t->b, &t->factor, &t->fino); if (mismo(a, t->b)) break;   // un `re` ya está cerrado: `s` no le añade nada
@@ -1068,17 +1171,18 @@ static int faena_larga(Faena *F, Peon *P, Trozo *t, int h) {   // 0: no es de es
         Sitio q = {it, 0, 0, 0}; while (U->o[q.io].op != O_m && U->o[q.io].op != O_re) sigue(&q, &U->o[q.io]);
         G.t[G.n++] = (Tajada){.a = de, .b = q, .icaj = tot, .cupo = cupo}; tot += cupo; cupo = subs; de = q;
     }
-    Sitio fin = t->fin; fin.io--; G.t[G.n++] = (Tajada){.a = de, .b = fin, .icaj = tot, .cupo = cupo}; tot += cupo; if (G.n < 3) return 0;   // S y s no llevan operandos
-    const size_t nd = P->L.d.n, ng = P->L.g.n; t->hilo = h; t->d0 = nd; I->g = t->g; I->pila.n = 0; I->c.n = I->p.n = 0; I->recorte = I->bt = 0;
+    Sitio fin = t->fin; fin.io--; G.t[G.n++] = (Tajada){.a = de, .b = fin, .icaj = tot, .cupo = cupo}; tot += cupo; if (G.n < 3 && !t->heb) return 0;   // S y s no llevan operandos
+    const size_t nd = P->L.d.n, ng = P->L.g.n; t->hilo = h; t->d0 = nd; I->g = t->g; I->pila.n = 0; I->c.n = I->p.n = I->heb.n = I->nheb = 0; I->recorte = I->bt = 0;
     for (size_t k = 0; k < t->np; k++) EMPUJA(m, I->pila) = t->pila[k];
-    ejecuta_(I, t->ini, a); int bien = !I->c.n && !I->recorte && !I->bt && !I->g.ng;
-    if (bien && con_tinta(I, tot)) {
-        const int nh = hilos_cuantos(); Plano *p = pide(m, (size_t)nh * sizeof *p); G.tinta = 1; I->tin = NULL;
-        for (int k = 0; k < nh; k++) tinta_empieza(m, &F->peon[k].I.pl, I->L->w, I->L->h);
+    ejecuta_(I, t->ini, a); int bien = !I->c.n && !I->heb.n && !I->recorte && !I->bt && !I->g.ng;
+    if (bien && t->heb && !(con_tinta(I, tot + t->heb) && con_hebras(I))) desdice(I, "el trazo no era de hebras");
+    if (bien && con_tinta(I, tot + t->heb)) {
+        const int nh = hilos_cuantos(); Plano *p = pide(m, (size_t)nh * sizeof *p); G.tinta = 1; G.hebras = con_hebras(I); I->tin = NULL;
+        for (int k = 0; k < nh; k++) { Int *J = &F->peon[k].I; tinta_empieza(m, &J->pl, I->L->w, I->L->h); J->heb.n = J->nheb = 0; if (G.hebras) malla_de(J, m); }
         reparte(G.n, taja, &G); for (int i = 0; i < G.n; i++) bien &= G.t[i].bien;
         if (!bien) { P->L.d.n = nd; P->L.g.n = ng; I->c.n = I->p.n = 0; return 0; }
-        for (int k = 0; k < nh; k++) p[k] = F->peon[k].I.pl;
-        tinta_fin(I, p, nh, G.t[0].factor); t->d1 = P->L.d.n; t->dv = P->L.d.v; t->hecho = 1; cronica("  trazo de %zu subcaminos, en %d tajadas", tot, G.n); return 1;
+        for (int k = 0; k < nh; k++) { Int *J = &F->peon[k].I; p[k] = J->pl; for (size_t i = 0; i < J->heb.n; i++) EMPUJA(m, I->heb) = J->heb.v[i]; if (G.hebras) EMPUJA(m, I->heb) = J->pl.ma; J->heb.n = J->nheb = 0; }
+        tinta_fin(I, p, nh, G.t[0].factor, I->heb.v, (int)I->heb.n); I->heb.n = 0; t->d1 = P->L.d.n; t->dv = P->L.d.v; t->hecho = 1; cronica("  trazo de %zu subcaminos, en %d tajadas; ya sumados, %zu", tot + t->heb, G.n, t->heb); return 1;
     }
     // Un rectángulo trazado son cuatro cajas, o una si es fino: si todos son como el primero, cada tajada las deja ya en su sitio.
     { float f; int x; Sitio b = a; const Tramo *U = &l->tr[a.it]; do sigue(&b, &U->o[b.io]); while (b.io < U->no && U->o[b.io].op != O_m && U->o[b.io].op != O_re);
@@ -1100,7 +1204,7 @@ static void vector(Peon *P, size_t n) {                   // sitio de sobra para
 }
 static int por_trozos(Int *I) {
     Motor *M = I->M; const Lexico *l = I->l; Lista *L = I->L; const int nh = hilos_cuantos();
-    if (!(M->rutas & R_TROZOS) || nh == 1 || l->ntr < 8 || I->bt || I->c.n || L->najenas) return 0;
+    if (!(M->rutas & R_TROZOS) || nh == 1 || l->ntr < 8 || I->bt || I->c.n || I->heb.n || L->najenas) return 0;
     pdf_obj *cs = da(M, I->res, "ColorSpace"); if (cs && (da(M, cs, "DefaultRGB") || da(M, cs, "DefaultGray"))) return 0;
     const double t0 = ahora_s();
     Faena F = {.I = I, .l = l}; Memoria *mm = &M->M; F.corte = pide(mm, (size_t)l->ntr * sizeof(Sitio));
@@ -1131,7 +1235,7 @@ static int por_trozos(Int *I) {
     atomic_size_t gastado; atomic_init(&gastado, 0);
     F.peon = pide0(mm, (size_t)(nh + 1) * sizeof(Peon)); F.pend = pide(mm, (size_t)n * sizeof(int)); int np = n, vueltas = 0, bien = 1;
     for (int h = 0; h <= nh; h++) {                       // el último es el hilo principal, con la memoria de la página y sus fallos de verdad
-        Peon *P = &F.peon[h]; P->M = *M; P->L = (Lista){.w = L->w, .h = L->h, .nivel = L->nivel, .celda = L->celda}; P->I = *I; P->I.tin = NULL; P->I.pl = (Plano){0}; P->I.nom = &nom; P->I.let = NULL; memset(&P->I.pila, 0, sizeof P->I.pila);
+        Peon *P = &F.peon[h]; P->M = *M; P->L = (Lista){.w = L->w, .h = L->h, .nivel = L->nivel, .celda = L->celda}; P->I = *I; memset(&P->I.heb, 0, sizeof P->I.heb); P->I.nheb = 0; P->I.tin = NULL; P->I.pl = (Plano){0}; P->I.nom = &nom; P->I.let = NULL; memset(&P->I.pila, 0, sizeof P->I.pila);
         P->I.M = &P->M; P->I.L = &P->L; P->M.M.lista = NULL; P->M.M.p = P->M.M.fin = NULL; P->M.M.total = 0; P->M.M.paso = 32u << 20;
         if (h < nh) { P->I.suelto = 1; P->M.M.comun = &gastado; P->M.M.lanza = lanza_peon; P->M.M.quien = P; vector(P, pintan / (size_t)nh * 3 + 1024); }
         else P->I.M = M;

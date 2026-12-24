@@ -75,11 +75,11 @@ EN_LINEA int cual(uint32_t k) { const uint32_t i = SITIO_OP(k); return k && OPS[
 // casi nunca se copia al crecer, los fallos de página son de 2 MB y se suelta todo en unas pocas llamadas (medidas/corrido.md).
 enum { LOSA = 16 << 20, LOSA_AL = 2 << 20 };
 typedef struct Losa { uint8_t *p; size_t n; } Losa;       // lo pedido a mmap
-typedef struct Vivero { Losa *v; int n, c; struct { uint8_t *libre, *fin; } k[3]; } Vivero;
+typedef struct Vivero { Losa *v; int n, c; struct { uint8_t *libre, *fin; } k[5]; } Vivero;
 static void *crece(Vivero *V, int cual_, void *v, size_t usado, size_t *cab, size_t mas, size_t tam) {
     if (!V) { const size_t c = *cab * 2 + mas + 1024; void *p = realloc(v, c * tam); if (p) *cab = c; return p; }
     uint8_t *p = (uint8_t *)(((uintptr_t)V->k[cual_].libre + 63) & ~(uintptr_t)63), *fin = V->k[cual_].fin;
-    if (v || !p || p >= fin || (size_t)(fin - p) < mas * tam) {
+    if (v || !V->k[cual_].libre || p >= fin || (size_t)(fin - p) < mas * tam) {
         size_t n = (usado * 2 + mas) * tam; if (n < LOSA) n = LOSA; n = ((n + LOSA_AL - 1) & ~(size_t)(LOSA_AL - 1)) + LOSA_AL;
         if (V->n == V->c) { const int c = V->c * 2 + 16; void *q = realloc(V->v, (size_t)c * sizeof(Losa)); if (!q) return NULL; V->v = q; V->c = c; }
         uint8_t *m = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); if (m == MAP_FAILED) return NULL;
@@ -93,10 +93,16 @@ static void *crece(Vivero *V, int cual_, void *v, size_t usado, size_t *cab, siz
     V->k[cual_].libre = p; *cab = (size_t)(fin - p) / tam; return p;
 }
 static void apunta(const Tramo *r) {                      // hasta dónde llega lo usado: el siguiente tramo empieza ahí
-    Vivero *V = r->viv; if (r->o) V->k[0].libre = (uint8_t *)(r->o + r->no); if (r->num) V->k[1].libre = (uint8_t *)(r->num + r->nn); if (r->pt) V->k[2].libre = (uint8_t *)(r->pt + r->np);
+    Vivero *V = r->viv; if (r->o) V->k[0].libre = (uint8_t *)(r->o + r->no); if (r->num) V->k[1].libre = (uint8_t *)(r->num + r->nn); if (r->pt) V->k[2].libre = (uint8_t *)(r->pt + r->np); if (r->mo) V->k[3].libre = (uint8_t *)(r->mo + r->nmo);
 }
 static void suelta_losa(void *v, int i, int hilo) { const Losa *l = (Losa *)v + i; (void)hilo; madvise(l->p, l->n, MADV_DONTNEED); munmap(l->p, l->n); }
 #define SITIO(k, v, n, c, mas, tam) ((n) + (mas) <= (c) || ((p_ = crece(r->viv, k, (v), (n), &(c), (mas), (tam))) ? ((v) = p_, 1) : 0))
+
+void *sitio_losa(void *viv, size_t n) {                   // una losa nunca se vuelve a usar: lo que sale de mmap ya es cero
+    Vivero *V = viv; size_t cab = 0; n = (n + 63) & ~(size_t)63; uint8_t *p = crece(V, 4, NULL, 0, &cab, n, 1); if (p) V->k[4].libre = p + n;
+    return p;
+}
+Mota *sitio_mota(Tramo *r) { void *p_; return SITIO(3, r->mo, r->nmo, r->cmo, 1, sizeof(Mota)) ? &r->mo[r->nmo] : NULL; }
 
 // ---- el índice: dónde empieza y acaba cada palabra
 // Buscar el final de un número byte a byte es un salto por byte y una cadena de esperas. Aquí se marcan los blancos de 64 bytes a la vez y se apuntan los
@@ -295,8 +301,8 @@ int lee_contenido(const uint8_t *t, size_t n, Lexico *l) {
 // final de orden de uno y ese sitio del siguiente se lee después, y si no acaba justo ahí, la suposición era falsa y no vale nada de esto.
 enum { ATASCO = 1 << 20 };                                // más que esto sin un final de orden: no es un contenido normal
 typedef struct { uint64_t pos, fin; uint8_t *cab, *cola; size_t ncab, ncola; Tramo *tr; int n, c; } Segmento;
-typedef struct { _Alignas(LINEA_CACHE) Segmento *s; int n, c, espera; uint8_t *buf; size_t nb, cb, leido; Vivero viv; } Lector;
-typedef struct { Lector *l; uint8_t *texto; uint64_t base; atomic_int mal; } Corriente;   // base: dónde empieza la parte que se está leyendo
+typedef struct { _Alignas(LINEA_CACHE) Segmento *s; int n, c, espera, nuevo; uint8_t *buf; size_t nb, cb, leido; Vivero viv; } Lector;
+typedef struct { Lector *l; uint8_t *texto; uint64_t base; atomic_int mal; const Cocina *co; } Corriente;   // base: dónde empieza la parte que se está leyendo
 static uint8_t *copia_de(const uint8_t *p, size_t n) { uint8_t *q = malloc(n + 1); if (q && n) memcpy(q, p, n); return q; }
 static Tramo *otro_tramo(Segmento *s, Vivero *viv, uint8_t *texto, uint8_t *dest) {
     if (s->n == s->c) { const int c = s->c * 2 + 16; void *p = realloc(s->tr, (size_t)c * sizeof(Tramo)); if (!p) return NULL; s->tr = p; s->c = c; }
@@ -308,11 +314,11 @@ static int cierra_segmento(Lector *l) {
     if (l->espera) { s->cab = c; s->ncab = l->nb; } else { s->cola = c; s->ncola = l->nb; }
     l->nb = 0; l->espera = 0; return 1;
 }
-static int recibe_(Corriente *o, Lector *l, uint64_t pos, const uint8_t *b, size_t n) {
+static int recibe_(Corriente *o, Lector *l, uint64_t pos, const uint8_t *b, size_t n, int hilo) {
     if (!l->n || l->s[l->n - 1].fin != pos) {
         if (!cierra_segmento(l)) return 0;
         if (l->n == l->c) { const int c = l->c * 2 + 16; void *p = realloc(l->s, (size_t)c * sizeof(Segmento)); if (!p) return 0; l->s = p; l->c = c; }
-        l->s[l->n++] = (Segmento){.pos = pos, .fin = pos}; l->espera = 1; l->leido = 0;
+        l->s[l->n++] = (Segmento){.pos = pos, .fin = pos}; l->espera = 1; l->leido = 0; l->nuevo = pos ? 2 : 3;
     }
     Segmento *s = &l->s[l->n - 1];
     if (l->nb + n + 64 > l->cb) { const size_t c = (l->nb + n) * 2 + 4096; void *p = realloc(l->buf, c); if (!p) return 0; l->buf = p; l->cb = c; }
@@ -324,15 +330,17 @@ static int recibe_(Corriente *o, Lector *l, uint64_t pos, const uint8_t *b, size
         if (!(s->cab = copia_de(l->buf, de)) || !otro_tramo(s, &l->viv, o->texto, o->texto + s->pos + de)) return 0;
         s->ncab = de; l->espera = 0;
     }
-    Tramo *r = &s->tr[s->n - 1]; lee_tramo(l->buf, l->nb, de, l->nb, r, 1); apunta(r); if (r->mal) return 0;
+    Tramo *r = &s->tr[s->n - 1]; lee_tramo(l->buf, l->nb, de, l->nb, r, 1); if (r->mal) return 0;
+    if (o->co) { o->co->cuece(o->co->ctx, r, l->nuevo, hilo); l->nuevo = 0; }
+    apunta(r);
     l->leido += r->fin - de; l->nb -= r->fin; memmove(l->buf, l->buf + r->fin, l->nb);
-    if (l->leido >= ORDEN_TROZO) { l->leido = 0; if (!otro_tramo(s, &l->viv, o->texto, r->dest)) return 0; }
+    if (l->leido >= ORDEN_TROZO) { l->leido = 0; if (!otro_tramo(s, &l->viv, o->texto, r->dest)) return 0; l->nuevo = 1; }
     return l->nb < ATASCO;
 }
-static void recibe(void *c, uint64_t pos, const uint8_t *b, size_t n, int h) { Corriente *o = c; if (!atomic_load_explicit(&o->mal, memory_order_relaxed) && !recibe_(o, &o->l[h], o->base + pos, b, n)) atomic_store(&o->mal, 1); }
+static void recibe(void *c, uint64_t pos, const uint8_t *b, size_t n, int h) { Corriente *o = c; if (!atomic_load_explicit(&o->mal, memory_order_relaxed) && !recibe_(o, &o->l[h], o->base + pos, b, n, h)) atomic_store(&o->mal, 1); }
 static int por_pos(const void *a, const void *b) { const uint64_t x = ((const Segmento *)a)->pos, y = ((const Segmento *)b)->pos; return (x > y) - (x < y); }
 static const Vivero VIVO;                                // marca de «sus vectores están en una losa»
-static void suelta_tramo(const Tramo *t) { if (t->viv) return; free(t->o); free(t->num); free(t->pt); }
+static void suelta_tramo(const Tramo *t) { if (t->viv) return; free(t->o); free(t->num); free(t->pt); free(t->mo); }
 typedef struct { uint8_t *p; size_t n, c, donde; } Resto;
 static int suma(Resto *r, const uint8_t *p, size_t n) {
     if (r->n + n + 64 > r->c) { const size_t c = (r->n + n) * 2 + 4096; void *q = realloc(r->p, c); if (!q) return 0; r->p = q; r->c = c; }
@@ -346,7 +354,7 @@ static int lee_resto(Resto *r, uint8_t *texto, Lexico *l, int ultimo) {
 }
 typedef struct { Corriente *o; const Parte *p; } Repaso;
 static void repasa(void *c, int i, int h) { const Repaso *r = c; const size_t a = (size_t)i * ORDEN_TROZO, m = r->p->n - a; recibe(r->o, a, r->p->p + a, m < ORDEN_TROZO ? m : ORDEN_TROZO, h); }
-int64_t lee_partes(const Parte *p, int k, uint64_t tope, Lexico *l, uint8_t **suelta) {
+int64_t lee_partes(const Parte *p, int k, uint64_t tope, Lexico *l, uint8_t **suelta, const Cocina *co) {
     const int nh = hilos_cuantos(); uint64_t max = 64; if (nh == 1) return -1;
     for (int i = 0; i < k; i++) {
         if (p[i].n > tope) return -1;
@@ -355,7 +363,7 @@ int64_t lee_partes(const Parte *p, int k, uint64_t tope, Lexico *l, uint8_t **su
     }
     const size_t cab = ((size_t)max + 65535) & ~(size_t)65535; uint8_t *texto = mmap(NULL, cab, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (texto == MAP_FAILED) return -1;
-    Corriente o = {.l = aligned_alloc(LINEA_CACHE, (size_t)nh * sizeof(Lector)), .texto = texto}; Segmento *s = NULL; int ns = 0, nt = 0, bien = 0; Resto f = {0}; *l = (Lexico){.t = texto};
+    Corriente o = {.l = aligned_alloc(LINEA_CACHE, (size_t)nh * sizeof(Lector)), .texto = texto, .co = co}; Segmento *s = NULL; int ns = 0, nt = 0, bien = 0; Resto f = {0}; *l = (Lexico){.t = texto};
     if (o.l) {
         memset(o.l, 0, (size_t)nh * sizeof(Lector)); bien = 1;
         for (int i = 0; i < k && bien; i++) {

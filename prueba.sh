@@ -29,7 +29,7 @@ cc -O1 -g -std=gnu17 -w -DHAVE_STDINT_H -I$j -fsanitize=address,undefined -fno-s
 dice "Leer por el índice de palabras contra leer byte a byte"
 for v in indice portable llano; do
     case $v in indice) d=;; portable) d=-DSIN_SSE;; llano) d=-DSIN_INDICE;; esac
-    cc $S $cpu -fsanitize=address,undefined -fno-sanitize-recover=undefined $d $(for x in lee_contenido lee_partes suelta_lexico lee_numero ORDEN_TROZO; do echo "-D$x=${x}_$v"; done) -c motor/orden.c -o "$t/orden_$v.o"
+    cc $S $cpu -fsanitize=address,undefined -fno-sanitize-recover=undefined $d $(for x in lee_contenido lee_partes suelta_lexico lee_numero ORDEN_TROZO sitio_losa sitio_mota; do echo "-D$x=${x}_$v"; done) -c motor/orden.c -o "$t/orden_$v.o"
 done
 cc $S -fsanitize=address,undefined -fno-sanitize-recover=undefined pruebas/lectura.c "$t"/orden_*.o motor/inflar.c motor/hilos.c -o "$t/lectura" -lm; "$t/lectura" "${LECTURAS:-60000}" 5
 dice "PDFs que rompen cada condición"
