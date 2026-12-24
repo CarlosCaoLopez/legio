@@ -6,7 +6,7 @@
 Contenidos de varios MB que ponen en los cortes lo que un lector a medias confundiría. Cada uno se dibuja leyendo según se infla (MOTOR_CORRIDO=1) con
 2, 3 y 16 hilos, y por el camino normal (MOTOR_SIN=corrido) con uno: tienen que salir los mismos bytes. Se dice además si la ruta aguanta o se retira.
 """
-import os, random, subprocess, sys, tempfile, zlib
+import concurrent.futures, os, random, subprocess, sys, tempfile, zlib
 import numpy as np
 SOLO = sys.argv[2:]                                       # detrás del binario, trozos de los nombres que se quieren
 BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../legio'))
@@ -126,7 +126,7 @@ def pdf(partes, daño=None):
 
 def dibuja(f, sal, **e):
     r = subprocess.run([BIN, f, '600', sal, '1'], capture_output=True, text=True, errors='replace', env={**os.environ, 'MOTOR_CRONICA': '1', **e})
-    g = [x for x in os.listdir(os.path.dirname(sal)) if x.startswith(os.path.basename(sal))]; b = None
+    g = [x for x in os.listdir(os.path.dirname(sal)) if x.startswith(os.path.basename(sal) + '_p')]; b = None
     for x in g: x = os.path.join(os.path.dirname(sal), x); b = open(x, 'rb').read(); os.remove(x)
     t = r.stderr + r.stdout; q = f'señal {-r.returncode}' if r.returncode < 0 else 'avisa' if 'Sanitizer' in t or 'runtime error' in t else ''
     return b, 'aguanta' if 'inflar y leer' in t else 'se retira', q, ' tajadas' in t, 2 if 'sin la ruta vuelo' in t else int('vuelo: ' in t), 'a la reserva' in t
@@ -137,21 +137,22 @@ if sys.argv[1:2] == ['--casos']:                       # solo escribirlos, para 
     os.makedirs(sys.argv[2], exist_ok=True)
     for k, d in TODOS: open(f'{sys.argv[2]}/corrido-{k}.pdf', 'wb').write(d)
     sys.exit()
-mal = 0
-with tempfile.TemporaryDirectory() as t:
-    for nombre, datos in TODOS:
-        if SOLO and not any(s in nombre for s in SOLO): continue
-        f = f'{t}/a.pdf'; open(f, 'wb').write(datos); v = dibuja(f, t + '/v', MOTOR_SIN='corrido', MOTOR_HILOS='1'); q = [v[2]] if v[2] else []; como = set()
-        for h in (2, 3, 16):
-            x = dibuja(f, t + '/x', MOTOR_CORRIDO='1', MOTOR_HILOS=str(h)); como.add(x[1])
-            if nombre in VUELO and VUELO[nombre][1] not in (None, x[4]): q.append(f'{h} hilos: la ruta vuelo {("no se emplea", "aguanta", "repite la página")[x[4]]}')
-            if nombre in TRAZOS and x[3] == (nombre in SIN): q.append(f'{h} hilos: ' + ('se parte y no debía' if x[3] else 'no se parte'))
-            if x[2]: q.append(f'{h} hilos: {x[2]}')
-            if x[0] != v[0]: q.append(f'{h} hilos: otro dibujo')
-            if x[5] and not v[5]: q.append(f'{h} hilos: acaba en la reserva')
-        if nombre in VUELO:
-            a, b = (np.frombuffer(z[0] or b'', np.uint8).astype(int) for z in (v, dibuja(f, t + '/y', MOTOR_CORRIDO='1', MOTOR_SIN='vuelo', MOTOR_HILOS='3')))
-            como.add(('sin vuelo', 'en vuelo', 'repite')[x[4]])
-            if a.size != b.size or not a.size or abs(a - b).max() > 1: q.append(f'cambia sin la ruta: {abs(a - b).max() if a.size == b.size and a.size else "todo"}')
-        mal += bool(q); print(f'{nombre:22s}{" y ".join(sorted(como)):12s}{len(datos) / 1e6:6.1f} MB  {"; ".join(q)}', flush=True)
+def comprueba(caso):
+    nombre, datos = caso; aqui = f'{t}/{nombre}'; f = aqui + '.pdf'; open(f, 'wb').write(datos); v = dibuja(f, aqui + '-v', MOTOR_SIN='corrido', MOTOR_HILOS='1'); q = [v[2]] if v[2] else []; como = set()
+    for h in (2, 3, 16):
+        x = dibuja(f, aqui + '-x', MOTOR_CORRIDO='1', MOTOR_HILOS=str(h)); como.add(x[1])
+        if nombre in VUELO and VUELO[nombre][1] not in (None, x[4]): q.append(f'{h} hilos: la ruta vuelo {("no se emplea", "aguanta", "repite la página")[x[4]]}')
+        if nombre in TRAZOS and x[3] == (nombre in SIN): q.append(f'{h} hilos: ' + ('se parte y no debía' if x[3] else 'no se parte'))
+        if x[2]: q.append(f'{h} hilos: {x[2]}')
+        if x[0] != v[0]: q.append(f'{h} hilos: otro dibujo')
+        if x[5] and not v[5]: q.append(f'{h} hilos: acaba en la reserva')
+    if nombre in VUELO:
+        a, b = (np.frombuffer(z[0] or b'', np.uint8).astype(int) for z in (v, dibuja(f, aqui + '-y', MOTOR_CORRIDO='1', MOTOR_SIN='vuelo', MOTOR_HILOS='3')))
+        como.add(('sin vuelo', 'en vuelo', 'repite')[x[4]])
+        if a.size != b.size or not a.size or abs(a - b).max() > 1: q.append(f'cambia sin la ruta: {abs(a - b).max() if a.size == b.size and a.size else "todo"}')
+    os.remove(f); print(f'{nombre:22s}{" y ".join(sorted(como)):12s}{len(datos) / 1e6:6.1f} MB  {"; ".join(q)}', flush=True); return bool(q)
+
+
+with tempfile.TemporaryDirectory() as t, concurrent.futures.ThreadPoolExecutor(int(os.environ.get('TRABAJOS', 4))) as ex:
+    mal = sum(ex.map(comprueba, [c for c in TODOS if not SOLO or any(s in c[0] for s in SOLO)]))
 print(f'{mal} mal'); sys.exit(mal > 0)
