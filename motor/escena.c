@@ -414,6 +414,7 @@ static void disco(Int *I, Pt c, Mat m, double hw) {
 static void trazo_linea(Int *I, const Pt *q, size_t n, int cerrado, Mat m, Mat inv, double hw, int fino) {
     const Gs *g = &I->g; Pt un = {0, 0}, uprim = {0, 0}; int hay = 0; Pt pa = q[0];
     #define OFF(ux, uy) (Pt){m.a * (ux) + m.c * (uy), m.b * (ux) + m.d * (uy)}
+    if (!cerrado) while (n > 1 && q[n - 1].x == q[n - 2].x && q[n - 1].y == q[n - 2].y) n--;   // el remate del final va en el último lado con largo
     const size_t lados = cerrado ? n : n - 1;
     for (size_t i = 0; i <= lados; i++) {
         Pt b, u; const int ultimo = i == lados;
@@ -451,6 +452,14 @@ static void trazo_linea(Int *I, const Pt *q, size_t n, int cerrado, Mat m, Mat i
     }
     if (!hay && g->cap == 1) disco(I, pa, m, hw);         // longitud cero: con remate redondo, un punto; si no, nada
 }
+// Un guion. El de largo cero toma la dirección (dx, dy) de su línea: con remate cuadrado es un cuadrado orientado como ella.
+static void un_guion(Int *I, const Pt *q, size_t n, double dx, double dy, Mat m, Mat inv, double hw, int fino) {
+    size_t i = 1; while (i < n && q[i].x == q[0].x && q[i].y == q[0].y) i++;
+    const double x = inv.a * dx + inv.c * dy, y = inv.b * dx + inv.d * dy, l = hypot(x, y);
+    if (i < n || I->g.cap != 2 || !(l > 0)) { trazo_linea(I, q, n, 0, m, inv, hw, fino); return; }
+    const double u = hw * x / l, v = hw * y / l; const Pt a = {m.a * u + m.c * v, m.b * u + m.d * v}, b = {m.c * u - m.a * v, m.d * u - m.b * v}, c = q[0];
+    pieza(I, (Pt[]){{c.x + a.x + b.x, c.y + a.y + b.y}, {c.x + a.x - b.x, c.y + a.y - b.y}, {c.x - a.x - b.x, c.y - a.y - b.y}, {c.x - a.x + b.x, c.y - a.y + b.y}}, 4);
+}
 static int dibuja(Int *I, Geo *g, int trazo);
 // El marco de un rectángulo recto: cuatro cajas, o una si no le queda hueco.
 static void marco_recto(Int *I, const double R[4], double hx, double hy) {
@@ -486,9 +495,9 @@ static int trazo_piezas(Int *I, float *pfactor, int *pfino) {   // del path a I-
             marco_recto(I, R, hw * (m.b == 0 ? sx : sy), hw * (m.b == 0 ? sy : sx)); continue;
         }
         if (!guiones) { trazo_linea(I, q, n, s->cerrado && n > 1, m, inv, hw, fino); continue; }
-        // guion a guion
+        // guion a guion. Si la fase cae justo donde hay un guion de largo cero, ese guion también se dibuja: es un punto
         double f = fmod(g->fase, P * (g->ng & 1 ? 1 : 1)); int e = 0; if (f < 0) f += P;
-        while (f >= g->guion[e % g->ng]) { f -= g->guion[e % g->ng]; e++; if (e > 4 * g->ng + 4) { f = 0; break; } }
+        while (f > 0 ? f >= g->guion[e % g->ng] : (e & 1) && !(g->guion[e % g->ng] > 0)) { f -= g->guion[e % g->ng]; e++; if (e > 4 * g->ng + 4) { f = 0; break; } }
         double queda = g->guion[e % g->ng] - f; VEC(Pt) t = {0}; const size_t lados = s->cerrado ? n : n - 1; size_t cuantos = 0;
         if (!(e & 1)) EMPUJA(&M->M, t) = q[0];
         for (size_t i = 0; i < lados; i++) {
@@ -496,7 +505,7 @@ static int trazo_piezas(Int *I, float *pfactor, int *pfino) {   // del path a I-
             double u = 0;
             while (l - u > queda) {
                 u += queda; const Pt c = {a.x + dx * u / l, a.y + dy * u / l};
-                if (!(e & 1)) { EMPUJA(&M->M, t) = c; trazo_linea(I, t.v, t.n, 0, m, inv, hw, fino); t.n = 0; } else { t.n = 0; EMPUJA(&M->M, t) = c; }
+                if (!(e & 1)) { EMPUJA(&M->M, t) = c; un_guion(I, t.v, t.n, dx, dy, m, inv, hw, fino); t.n = 0; } else { t.n = 0; EMPUJA(&M->M, t) = c; }
                 e++; queda = g->guion[e % g->ng];
                 if (++cuantos > 2000000) FALLA("demasiados guiones");
             }
