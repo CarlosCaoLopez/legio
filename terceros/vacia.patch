@@ -1,0 +1,13 @@
+--- a/source/fitz/image.c
++++ b/source/fitz/image.c
+@@ -694,6 +694,10 @@
+ 
+ 		len = fz_read(ctx, read_stream, samples, h * stride);
+ 
++		/* If the decoder failed before the first sample there is no image to pad */
++		if (len == 0 && (stm->error || read_stream->error))
++			fz_throw(ctx, FZ_ERROR_FORMAT, "image without data");
++
+ 		/* Pad truncated images */
+ 		if (len < stride * h)
+ 		{

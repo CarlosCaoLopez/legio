@@ -1,0 +1,11 @@
+--- a/thirdparty/jbig2dec/jbig2_segment.c
++++ b/thirdparty/jbig2dec/jbig2_segment.c
+@@ -77,7 +77,7 @@
+     if ((rtscarf & 0xe0) == 0xe0) {
+         rtscarf_long = jbig2_get_uint32(buf + 5);
+         referred_to_segment_count = rtscarf_long & 0x1fffffff;
+-        offset = 5 + 4 + (referred_to_segment_count + 1) / 8;
++        offset = 5 + 4 + (referred_to_segment_count + 8) / 8; /* one bit per segment and one more, rounded up */
+     } else {
+         referred_to_segment_count = (rtscarf >> 5);
+         offset = 5 + 1;
