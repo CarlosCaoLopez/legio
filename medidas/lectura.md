@@ -41,3 +41,56 @@ Para inflar por trozos hay que encontrar dónde empieza un bloque, y se miraba b
 |---|---|---|---|
 | 8, 21 tomas | 824,5 / 829,0 | 796,2 / 804,3 | 1,03× |
 | 16, 21 tomas | 743,1 / 749,5 | 729,6 / 734,6 | 1,02× |
+
+### Guardar las copias, no lo inflado
+
+Un trozo se inflaba entero en valores de 16 bits, de 4 a 9 MB que iban a la memoria y volvían cuando llegaba su ventana. Ahora eso da vueltas en un anillo de 256 KB y se guardan los literales y una ficha de 4 bytes por copia; con la ventana delante se repiten las copias, ya con bytes de verdad.
+
+| hilos | antes | después | |
+|---|---|---|---|
+| 8 (carga 4,6) | 804,4 / 812,9 | 780,6 / 782,8 | 1,04× |
+| 16 (carga 2,2) | 735,3 / 740,7 | 694,6 / 697,8 | 1,06× |
+
+Inflando y leyendo con 8 hilos, los fallos de página bajan de 37.674 a 16.812 y la memoria, de 756 a 675 MB; con 16, de 859 a 711 MB. Un M1 tiene más ancho de banda, así que allí puede ganar menos: sin medir.
+
+Al revisarlo salió una escritura fuera del búfer: con más de unos 134 MB seguidos de bloques sin comprimir, la primera copia apuntaba de golpe más fichas de las que cabían. Corregido, y con su caso en `pruebas/inflar_prueba.c`. Además, una copia que se sale del principio se busca antes de pasar el testigo: después, un trozo ya no puede fallar. No cuesta tiempo (11 tomas, con carga de 4,3 y 5,1): 774,7 → 773,0 con 8 hilos y 694,2 → 687,4 con 16.
+
+## Los tres juntos
+
+| hilos | antes | después | |
+|---|---|---|---|
+| 8 | 860,2 / 870,1 | 777,7 / 782,8 | 1,11× |
+| 16 | 766,1 / 778,3 | 690,1 / 694,5 | 1,12× |
+
+Solo «leer», con el binario de cronómetros, 11 tomas alternadas, mediana en ms:
+
+| | 8 hilos | 16 hilos | buscar (8) | resolver (8) | lector (8) |
+|---|---|---|---|---|---|
+| antes | 368,7 | 318,9 | 33,2 | 30,2 | 172,6 |
+| por palabras | 338,3 | 293,2 | 32,3 | 31,7 | 142,1 |
+| y comienzos | 314,8 | 285,5 | 4,5 | 32,7 | 143,9 |
+| y fichas | 285,9 | 240,1 | 4,3 | 19,6 | 142,5 |
+
+## Los demás casos
+
+Antes contra los tres juntos, 16 hilos, 11 tomas, medianas en ms: helipuerto, 4.265,9 → 4.071,9 (1,05×); malla, 995,6 → 995,7; pergamino, 5,5 → 5,5; ovillo, 767,9 → 772,8; babel, 51,1 → 51,4; guiones, 14,0 → 14,2; fractal, 335,8 → 332,6.
+
+La cebolla empeora: 8.983 → 9.289 (0,97×), y repitiendo por etapas, entre un 4 y un 7 % más. Leer baja de 49 a 41, pero pintar sube, con el mismo código máquina y en otra dirección:
+
+| binario | `banda` empieza, módulo 64, en | pintar, mediana de 3 |
+|---|---|---|
+| antes | 32 | 9.554 |
+| por palabras | 16 | 9.869 |
+| y comienzos | 0 | 8.786 |
+| y fichas | 16 | 9.857 |
+
+Son pocas tomas y con dispersión, pero encajan: importa dónde caen los bucles de `pinta.c`, y cualquier cambio en un fichero de antes los mueve. Alinearlos en el Makefile (`-falign-functions=64`) es lo que habría que probar; toca a todas las rutas y no se ha hecho aquí.
+
+## Lo que no
+
+- **Números en 4 bytes** (signo, decimales y cifras, y dividir al interpretar): la mitad de memoria, pero «leer» casi no baja (258,3 → 256,8 con 8 hilos y 217,5 → 214,0 con 16) y el total empeora con 8 hilos: 783,7 → 800,5 (0,98×, carga 2,7); con 16, 700,5 → 708,4 (0,99×). Lo que se ahorra al escribir se paga dividiendo después. Quitado.
+- **Pasar a bytes en cuanto haya 32 KB sin marcas:** solo le ocurre a 1 de 234 trozos. No se escribió.
+
+## Lo que queda
+
+Con 8 hilos, el lector son 142 ms e inflar, 103. Sin probar: empezar a interpretar mientras se lee, no guardar los números de las rachas de trazos finos e inflar dos trozos entrelazados por hilo.

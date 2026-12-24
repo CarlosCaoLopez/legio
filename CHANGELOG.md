@@ -12,6 +12,7 @@ Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versio
 
 - El contenido se lee por palabras y no byte a byte: los saltos mal adivinados eran lo que más tardaba en las páginas enormes.
 - Buscar dónde empieza un bloque comprimido mira 44 posiciones a la vez. Casi todas son falsas, y se perdía el tiempo en ellas.
+- Al inflar por trozos se guardan las copias y no el texto a medias: ocupaba el doble de lo inflado y tenía que ir a la memoria y volver.
 
 ## [0.1.1] - 2026-12-23
 

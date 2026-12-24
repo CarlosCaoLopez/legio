@@ -4,7 +4,8 @@
 // antes (Flate.marcadores_ok) y dice en qué bit acaba. Solo se usan los trozos que cosen: el siguiente es el que empieza
 // justo en el bit donde acabó este (Flate.trozos_ok). Un comienzo falso no cose con nadie y se descarta; quien venía por
 // detrás sigue leyendo hasta coser con otro. La única cadena en serie son las ventanas de 32 KB (Flate.ventana_ok): pasan de
-// trozo en trozo, y cada hilo resuelve lo suyo en cuanto le llega, con los datos aún en su caché.
+// trozo en trozo. Lo inflado con marcas no se guarda: solo hace falta su final, así que da vueltas en un anillo que cabe en la L2, y lo que se
+// guarda son las fichas (cuántos literales, qué copia). Al llegar la ventana se repiten las copias, ya con los bytes de verdad.
 #include "inflar.h"
 #include "../gen/cose.h"
 #include <sched.h>
@@ -120,8 +121,22 @@ static void fijas(Tablas *t) {
 }
 
 // Salida de un trozo: con marcas (u16) o directa (u8). Mismo código para las dos.
-typedef struct { void *b; size_t cap, n; int fija; } Sal;   // `n` cuenta elementos, con los VEN de historia delante si es u16
+// Con marcas, `b` es el anillo: los VEN de historia delante, y al llenarse su final vuelve al principio (Flate.infla_mas: lo de antes no cuenta).
+// `ido` es lo que ya ha salido de él. Una ficha: distancia - 1 (15 bits), largo - 3 (8 bits) y cuántos literales van antes (9 bits); con SOLO, SOLO
+// literales y ninguna copia. Los del final se quedan en `lit`, sin ficha.
+typedef struct { void *b; size_t cap, n; int fija; uint64_t ido; uint32_t *fic; uint8_t *lit; size_t nf, cf, nl, cl, ul; } Sal;   // `n` cuenta elementos; ul: literales ya en fichas
+enum { ANILLO = VEN + (96 << 10), SOLO = 511 };
+static int fichas_caben(Sal *s) {                         // sitio para lo que salga de una vuelta entera del anillo, y de sobra
+    const size_t deben = (s->nl - s->ul) / SOLO;          // los literales sin ficha se apuntan todos con la próxima copia: tras mucho sin comprimir son muchas
+    if (s->cf - s->nf < ANILLO + deben) { const size_t c = s->cf * 2 + 2 * ANILLO + deben; void *p = realloc(s->fic, c * sizeof *s->fic); if (!p) return 0; s->fic = p; s->cf = c; }
+    if (s->cl - s->nl < 2 * ANILLO) { const size_t c = s->cl * 2 + 4 * ANILLO; void *p = realloc(s->lit, c); if (!p) return 0; s->lit = p; s->cl = c; }
+    return 1;
+}
 static int hueco(Sal *s, size_t mas, size_t tam) {
+    if (s->fic) {
+        if (s->n + mas > s->cap) { uint16_t *b = s->b; const size_t k = s->n - VEN; memmove(b, b + k, VEN * sizeof *b); s->n = VEN; s->ido += k; }
+        return s->n + mas <= s->cap && fichas_caben(s);
+    }
     if (s->n + mas <= s->cap) return 1;
     if (s->fija) return 0;
     size_t c = s->cap * 2; if (c < s->n + mas) c = s->n + mas;
@@ -131,7 +146,7 @@ static int hueco(Sal *s, size_t mas, size_t tam) {
     return 1;
 }
 // Un bloque entero desde *pp. 1 bien (y *fin si era el último), 0 mal.
-#define BLOQUE(NOMBRE, E)                                                                                              \
+#define BLOQUE(NOMBRE, E, FICHAS)                                                                                       \
 static int NOMBRE(const Ent *e, uint64_t *pp, Tablas *t, Sal *s, int *fin, uint64_t tope) {                            \
     uint64_t p = *pp, v = mira(e, p);                                                                                  \
     if (p + 3 > e->bits) return 0;                                                                                     \
@@ -140,20 +155,25 @@ static int NOMBRE(const Ent *e, uint64_t *pp, Tablas *t, Sal *s, int *fin, uint6
     if (tipo == 0) {                                                                                                   \
         p = (p + 7) & ~UINT64_C(7); v = mira(e, p); p += 32;                                                           \
         const unsigned n = v & 0xffff;                                                                                 \
-        if (((v >> 16) & 0xffff) != (n ^ 0xffff) || p + 8 * (uint64_t)n > e->bits || s->n + n > tope || !hueco(s, n, sizeof(E))) return 0; \
+        if (((v >> 16) & 0xffff) != (n ^ 0xffff) || p + 8 * (uint64_t)n > e->bits || s->ido + s->n + n > tope || !hueco(s, n, sizeof(E))) return 0; \
         E *o = (E *)s->b + s->n; const uint8_t *i = e->z + (p >> 3);                                                   \
         for (unsigned k = 0; k < n; k++) o[k] = i[k];                                                                  \
+        if (FICHAS) { memcpy(s->lit + s->nl, i, n); s->nl += n; }                                                      \
         s->n += n; *pp = p + 8 * (uint64_t)n; return 1;                                                                \
     }                                                                                                                  \
     if (tipo == 1) fijas(t); else if (!cabecera(e, &p, t, 0)) return 0;                                                \
     const uint32_t *L = t->L, *D = t->D; const uint8_t *z = e->z; const uint64_t nb = e->bits >> 3;                    \
+    if (FICHAS && !hueco(s, 1024, sizeof(E))) return 0;                                                                \
+    uint32_t *fic = FICHAS ? s->fic + s->nf : NULL; uint8_t *lit = FICHAS ? s->lit + s->nl : NULL; size_t ul = s->ul; uint64_t queda = tope - s->ido; \
     E *b = s->b; size_t n = s->n, lim = s->cap > 320 ? s->cap - 320 : 0;                                               \
     uint64_t ip = p >> 3, bb; unsigned bc;                                                                             \
     { bb = mira(e, p & ~UINT64_C(7)) >> (p & 7); bc = 56 - (unsigned)(p & 7); bb &= (UINT64_C(1) << bc) - 1; ip += 7; }  \
     for (;;) {                                                                                                         \
         if (RARO(n > lim)) {                                                                                           \
             s->n = n;                                                                                                  \
-            if (!hueco(s, s->fija ? 0 : 1u << 20, sizeof(E))) return 0;                                                \
+            if (FICHAS) { s->nf = (size_t)(fic - s->fic); s->nl = (size_t)(lit - s->lit); s->ul = ul; }                \
+            if (!hueco(s, s->fija ? 0 : 1024, sizeof(E))) return 0;                                                    \
+            if (FICHAS) { n = s->n; fic = s->fic + s->nf; lit = s->lit + s->nl; queda = tope - s->ido; }               \
             b = s->b;                                                                                                  \
             if (!s->fija) lim = s->cap - 320;                                                                          \
         }                                                                                                              \
@@ -163,9 +183,9 @@ static int NOMBRE(const Ent *e, uint64_t *pp, Tablas *t, Sal *s, int *fin, uint6
         ip += (63 - bc) >> 3; bc |= 56;                                                                                \
         uint32_t x = L[bb & ((1 << LB) - 1)];                                                                          \
         if (!(x & (COPIA | ESPECIAL)) && n <= lim) {                                                                   \
-            bb >>= x & 31; bc -= x & 31; b[n++] = (E)(x >> 16); x = L[bb & ((1 << LB) - 1)];                           \
+            bb >>= x & 31; bc -= x & 31; b[n++] = (E)(x >> 16); if (FICHAS) *lit++ = (uint8_t)(x >> 16); x = L[bb & ((1 << LB) - 1)];                           \
             if (!(x & (COPIA | ESPECIAL))) {                                                                           \
-                bb >>= x & 31; bc -= x & 31; b[n++] = (E)(x >> 16); continue;                                          \
+                bb >>= x & 31; bc -= x & 31; b[n++] = (E)(x >> 16); if (FICHAS) *lit++ = (uint8_t)(x >> 16); continue;                                          \
             }                                                                                                          \
         }                                                                                                              \
         unsigned larg, dist;                                                                                           \
@@ -177,28 +197,33 @@ static int NOMBRE(const Ent *e, uint64_t *pp, Tablas *t, Sal *s, int *fin, uint6
             x = entrada_l(si, k); if (x & ESPECIAL) return 0;                                                          \
         }                                                                                                              \
         bb >>= x & 31; bc -= x & 31;                                                                                   \
-        if (!(x & COPIA)) { if (RARO(n >= s->cap)) return 0; b[n++] = (E)(x >> 16); continue; }                        \
+        if (!(x & COPIA)) { if (RARO(n >= s->cap)) return 0; b[n++] = (E)(x >> 16); if (FICHAS) *lit++ = (uint8_t)(x >> 16); continue; }                        \
         unsigned ex = (x >> 5) & 15; larg = (x >> 16) + ((unsigned)bb & ((1u << ex) - 1)); bb >>= ex; bc -= ex;        \
         if (RARO(bc < 30)) { if (ip + 8 <= nb) { uint64_t w; memcpy(&w, z + ip, 8); bb |= w << bc; } else bb |= mira(e, ip << 3) << bc; ip += (63 - bc) >> 3; bc |= 56; } \
         x = D[bb & ((1 << DB) - 1)];                                                                                   \
         if (RARO(x & ESPECIAL)) { const int q = lento(&t->cd, bb); if (q < 0) return 0; x = entrada_d((unsigned)q >> 4, (unsigned)q & 15); if (x & ESPECIAL) return 0; } \
         bb >>= x & 31; bc -= x & 31; ex = (x >> 5) & 15;                                                               \
         dist = (x >> 16) + ((unsigned)bb & ((1u << ex) - 1)); bb >>= ex; bc -= ex;                                     \
-        if (RARO(dist > n || n + larg > tope)) return 0;                                                               \
+        if (RARO(dist > n || n + larg > queda)) return 0;                                                              \
         if (RARO(n + larg > s->cap)) return 0;                                                                         \
         E *o = b + n; const E *d = o - dist;                                                                           \
         if (n + larg + 16 <= s->cap && dist >= 16) for (unsigned k = 0; k < larg; k += 16) memcpy(o + k, d + k, 16 * sizeof(E)); \
         else for (unsigned k = 0; k < larg; k++) o[k] = d[k];                                                          \
+        if (FICHAS) {                                                                                                  \
+            size_t nl = (size_t)(lit - s->lit) - ul; ul += nl; while (RARO(nl >= SOLO)) { *fic++ = (uint32_t)SOLO << 23; nl -= SOLO; } \
+            *fic++ = (dist - 1) | (larg - 3) << 15 | (uint32_t)nl << 23;                                               \
+        }                                                                                                              \
         n += larg;                                                                                                     \
     }                                                                                                                  \
     s->n = n;                                                                                                          \
+    if (FICHAS) { s->nf = (size_t)(fic - s->fic); s->nl = (size_t)(lit - s->lit); s->ul = ul; }                        \
     p = (ip << 3) - bc;                                                                                                \
     if (p > e->bits) return 0;                                                                                         \
     *pp = p;                                                                                                           \
     return 1;                                                                                                          \
 }
-BLOQUE(bloque8, uint8_t)
-BLOQUE(bloque16, uint16_t)
+BLOQUE(bloque8, uint8_t, 0)
+BLOQUE(bloque16, uint16_t, 1)
 
 // Salta la cabecera zlib si la hay. Devuelve el primer bit de datos.
 static uint64_t principio(const uint8_t *z, size_t n) {
@@ -207,7 +232,7 @@ static uint64_t principio(const uint8_t *z, size_t n) {
 int64_t inflar_serie(const uint8_t *z, size_t n, uint8_t *sal, size_t cap) {
     const Ent e = {z, (uint64_t)n * 8};
     uint64_t p = principio(z, n); int fin = 0;
-    Tablas *t = malloc(sizeof *t); Sal s = {sal, cap, 0, 1};
+    Tablas *t = malloc(sizeof *t); Sal s = {.b = sal, .cap = cap, .fija = 1};
     if (!t) return -1;
     while (!fin) if (!bloque8(&e, &p, t, &s, &fin, cap)) { free(t); return -1; }
     free(t);
@@ -255,21 +280,51 @@ static void busca(Obra *o, int i, Tablas *tb) {           // la hace quien antes
     }
     atomic_store_explicit(&t->visto, 2, memory_order_release);
 }
-// Un valor de 16 bits es un byte o una marca: qué byte sale de cada uno, en una tabla. Casi todos los grupos de 16 llevan alguna marca, así
-// que preguntar antes si la hay no ahorra nada.
+// Un valor de 16 bits es un byte o una marca: qué byte sale de cada uno, en una tabla. Solo para la ventana que se pasa al siguiente.
 static void traduce(uint8_t *tr, const uint8_t *ven) { for (int i = 0; i < 256; i++) tr[i] = (uint8_t)i; memcpy(tr + MARCA, ven, VEN); }
 EN_LINEA void resuelve(const uint16_t *a, size_t n, const uint8_t *tr, uint8_t *o) {
     size_t k = 0;
     for (; k + 8 <= n; k += 8) { uint64_t v = 0; for (int j = 7; j >= 0; j--) v = v << 8 | tr[a[k + (size_t)j]]; memcpy(o + k, &v, 8); }
     for (; k < n; k++) o[k] = tr[a[k]];
 }
+// ¿Ninguna copia se sale del principio del flujo? Solo puede pasar a menos de VEN bytes de él.
+static int desde_dentro(const Sal *s, uint64_t pos) {
+    for (size_t i = 0; i < s->nf && pos < VEN; i++) {
+        const uint32_t x = s->fic[i], nl = x >> 23; pos += nl; if (nl == SOLO) continue;
+        if ((x & 0x7fff) + 1 > pos) return 0;
+        pos += (x >> 15 & 255) + 3;
+    }
+    return 1;
+}
+// Repite los literales y las copias desde la ventana de verdad y va entregando.
+typedef struct { Obra *o; uint64_t pos; int h; } Entrega;
+static void entrega(const Entrega *e, uint64_t ya, const uint8_t *b, size_t n) { if (e->o->mem) memcpy(e->o->mem + e->pos + ya, b, n); else e->o->d(e->o->ctx, e->pos + ya, b, n, e->h); }
+enum { PASO = 1 << 16, SOBRA = 1024 };                    // se entrega de 64 en 64 KB: no sale de la L2
+static void repite(const Sal *s, uint8_t *buf, const Entrega *e) {   // buf: VEN bytes de ventana, y sitio para PASO + SOBRA
+    const uint32_t *f = s->fic, *const ff = f + s->nf; const uint8_t *l = s->lit; uint8_t *const b0 = buf + VEN, *o = b0, *const lim = b0 + PASO; uint64_t ya = 0;
+    #define VACIA() do { entrega(e, ya, b0, PASO); ya += PASO; const size_t r = (size_t)(o - lim); memmove(buf, lim - VEN, VEN + r); o = b0 + r; } while (0)
+    for (; f < ff; f++) {
+        if (RARO(o >= lim)) VACIA();
+        const uint32_t x = *f; const size_t nl = x >> 23, dist = (x & 0x7fff) + 1, larg = (x >> 15 & 255) + 3;
+        memcpy(o, l, 16); if (RARO(nl > 16)) memcpy(o + 16, l + 16, nl - 16);   // detrás del último literal hay sitio de sobra
+        o += nl; l += nl; if (RARO(nl == SOLO)) continue;
+        const uint8_t *d = o - dist;
+        if (dist >= 16) { memcpy(o, d, 16); if (larg > 16) for (size_t k = 16; k < larg; k += 16) memcpy(o + k, d + k, 16); }
+        else for (size_t k = 0; k < larg; k++) o[k] = d[k];
+        o += larg;
+    }
+    for (size_t q = s->nl - s->ul; q;) { if (o >= lim) VACIA(); const size_t n = q < SOLO ? q : SOLO; memcpy(o, l, n); o += n; l += n; q -= n; }
+    if (o >= lim) VACIA();
+    if (o > b0) entrega(e, ya, b0, (size_t)(o - b0));
+}
 static void trozo(void *c, int i, int h) {
     Obra *o = c; Tablas *tb = &o->tab[h]; Sal *s = &o->s[h]; int sig = i + 1, fin = 0, ok = 0, k = 0, toca;
     if (i) busca(o, i, tb);
     if (!o->t[i].hay || atomic_load(&o->mal)) return;     // nadie acabará aquí: la cadena lo salta
-    if (!s->b) { s->cap = VEN + (size_t)o->paso; s->b = malloc(s->cap * 2); if (!s->b) { s->cap = 0; atomic_store(&o->mal, 1); return; } }
+    if (!s->b) { s->cap = ANILLO; s->b = malloc(ANILLO * sizeof(uint16_t)); }
+    s->nf = s->nl = s->ul = 0; s->ido = 0; s->n = VEN; if (!s->b || !fichas_caben(s)) { atomic_store(&o->mal, 1); return; }
     uint16_t *b = s->b; for (int j = 0; j < VEN; j++) b[j] = (uint16_t)(MARCA | j);
-    s->n = VEN; uint64_t p = o->t[i].ini;
+    uint64_t p = o->t[i].ini;
     while (bloque16(&o->e, &p, tb, s, &fin, o->tope + VEN)) {
         if (fin) { ok = 1; break; }
         while (sig < o->n && p >= desde(o, sig)) { busca(o, sig, tb); if (o->t[sig].hay && o->t[sig].ini >= p) break; sig++; }
@@ -279,20 +334,14 @@ static void trozo(void *c, int i, int h) {
     // Todos los de antes ya están en marcha, así que el testigo llega o pasa de largo.
     while ((toca = atomic_load_explicit(&o->w.toca, memory_order_acquire)) < i) { if (atomic_load_explicit(&o->mal, memory_order_relaxed)) return; espera(&k); }
     if (toca > i) return;
-    const size_t m = s->n - VEN; const uint16_t *a = (const uint16_t *)s->b + VEN; uint8_t *ven = o->tr[h]; const uint64_t pos = o->w.pos;
-    if (!ok || m > o->tope - pos) goto mal;
-    // Ninguna copia puede salirse del principio del flujo: una marca de antes del byte 0 es un error.
-    if (pos < VEN) { const unsigned min = (unsigned)(VEN - pos); for (size_t j = 0; j < m; j++) if ((a[j] & MARCA) && (a[j] & 0x7fffu) < min) goto mal; }
-    if (!ven && !(ven = o->tr[h] = calloc(1, 1u << 16))) goto mal;
-    traduce(ven, o->w.ven);
-    if (m >= VEN) resuelve(a + m - VEN, VEN, ven, o->w.ven);
-    else { memmove(o->w.ven, o->w.ven + m, VEN - m); resuelve(a, m, ven, o->w.ven + VEN - m); }
+    const uint64_t m = s->ido + s->n - VEN, pos = o->w.pos;
+    if (!ok || m > o->tope - pos || !desde_dentro(s, pos)) goto mal;   // después de pasar el testigo ya no se puede fallar
+    if (!o->tr[h] && !(o->tr[h] = calloc(1, 1u << 16))) goto mal;
+    if (!o->buf[h] && !(o->buf[h] = malloc(VEN + PASO + SOBRA))) goto mal;
+    memcpy(o->buf[h], o->w.ven, VEN); traduce(o->tr[h], o->w.ven);
+    resuelve(b + s->n - VEN, VEN, o->tr[h], o->w.ven);    // los últimos VEN del anillo, con las marcas que queden de la ventana de antes (Flate.ventana_ok)
     o->w.pos = pos + m; atomic_store_explicit(&o->w.toca, fin ? NADIE : sig, memory_order_release);
-    if (o->mem) { resuelve(a, m, ven, o->mem + pos); return; }
-    enum { PASO = 1 << 16 };                              // lo descomprimido no sale de la L2: se consume a trozos de 64 KB
-    if (!o->buf[h] && !(o->buf[h] = malloc(PASO))) goto mal;
-    for (size_t j = 0; j < m; j += PASO) { const size_t q = m - j < PASO ? m - j : PASO; resuelve(a + j, q, ven, o->buf[h]); o->d(o->ctx, pos + j, o->buf[h], q, h); }
-    return;
+    repite(s, o->buf[h], &(Entrega){o, pos, h}); return;
 mal: atomic_store(&o->mal, 1);
 }
 static int64_t obra(const uint8_t *z, size_t n, uint8_t *mem, Destino d, void *ctx, uint64_t tope, size_t bytes) {
@@ -307,7 +356,7 @@ static int64_t obra(const uint8_t *z, size_t n, uint8_t *mem, Destino d, void *c
             reparte(o->n, trozo, o);
             if (!atomic_load(&o->mal) && atomic_load(&o->w.toca) == NADIE) r = (int64_t)o->w.pos;
         }
-        if (o->s) for (int k = 0; k < nh; k++) free(o->s[k].b);
+        if (o->s) for (int k = 0; k < nh; k++) { free(o->s[k].b); free(o->s[k].fic); free(o->s[k].lit); }
         if (o->buf) for (int k = 0; k < nh; k++) free(o->buf[k]);
         if (o->tr) for (int k = 0; k < nh; k++) free(o->tr[k]);
         free(o->t); free(o->tab); free(o->s); free(o->buf); free(o->tr);
