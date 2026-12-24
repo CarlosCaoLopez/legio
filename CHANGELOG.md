@@ -2,6 +2,12 @@
 
 Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versiones semánticas](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Fixed
+
+- Una expresión de visibilidad de capas que se contiene a sí misma muchas veces ya no se cuelga: hay un tope de visitas, no solo de profundidad.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

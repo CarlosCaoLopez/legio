@@ -269,6 +269,8 @@ BDC = '/OC/O BDC ' + Q(ROJO) + 'EMC '
 capa('encendida', BDC, 1); capa('apagada', BDC, 0, '/OFF[11 0 R]'); capa('BaseState OFF', BDC, 0, '/BaseState/OFF'); capa('BaseState OFF y ON', BDC, 1, '/BaseState/OFF/ON[11 0 R]'); capa('anidada en una apagada', '/OC/O BDC /P BMC EMC ' + Q(ROJO) + 'EMC ', 0, '/OFF[11 0 R]'); capa('apagada, pero el estado sigue', '/OC/O BDC 1 0 0 rg EMC ' + C + ' ', 1, '/OFF[11 0 R]'); capa('formulario con OC', '/F Do ', 0, '/OFF[11 0 R]', extra={10: GF('/OC 11 0 R', Q(ROJO))}, res=XF); capa('imagen con OC', PON, 0, '/OFF[11 0 R]', extra={10: img(1, 1, '/ColorSpace/DeviceRGB/BitsPerComponent 8/OC 11 0 R', b'\xff\0\0')}, res=XI)
 for pol, ve in (('AllOn', 0), ('AnyOn', 1), ('AnyOff', 1), ('AllOff', 0)): capa(f'OCMD {pol}', BDC, ve, '/OFF[11 0 R]', mc=f'<</Type/OCMD/OCGs[11 0 R 12 0 R]/P/{pol}>>')
 for n, ve, v in (('And', '[/And 11 0 R 12 0 R]', 0), ('Or', '[/Or 11 0 R 12 0 R]', 1), ('Not', '[/Not 11 0 R]', 1), ('anidada', '[/And[/Not 11 0 R][/Or 12 0 R 11 0 R]]', 1)): capa(f'expresión de visibilidad {n}', BDC, v, '/OFF[11 0 R]', mc=f'<</Type/OCMD/VE{ve}>>')
+for n in ('And', 'Or'): capa(f'expresión {n} que se contiene ocho veces: acaba y se ve', BDC, 1, mc='<</Type/OCMD/VE 13 0 R>>', extra={13: f'[/{n}' + ' 13 0 R' * 8 + ']'})
+capa('expresión compartida en 30 pisos: acaba', BDC, 1, mc='<</Type/OCMD/VE 13 0 R>>', extra={**{i: f'[/And {i + 1} 0 R {i + 1} 0 R]' for i in range(13, 43)}, 43: '[/And 11 0 R]'})
 capa('OCMD sin grupos: se ve', BDC, 1, mc='<</Type/OCMD/OCGs[]>>')
 
 # --------------------------------------------------------------------------------------------------------------------------- 12.5 anotaciones
