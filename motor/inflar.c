@@ -217,7 +217,7 @@ int64_t inflar_serie(const uint8_t *z, size_t n, uint8_t *sal, size_t cap) {
 typedef struct { uint64_t ini; atomic_int visto; int hay; } Trozo;   // visto: 0 sin buscar, 1 buscando, 2 ya
 // El testigo pasa de trozo en trozo por la cadena: a quién le toca, qué posición de la salida es la suya y los 32 KB de antes.
 typedef struct { _Alignas(64) atomic_int toca; uint64_t pos; uint8_t ven[VEN]; } Testigo;
-typedef struct { Ent e; Trozo *t; int n; uint64_t nominal, paso, tope; Destino d; void *ctx; uint8_t *mem; Tablas *tab; Sal *s; uint8_t **buf, **tr; atomic_int mal; Testigo w; } Obra;
+typedef struct { Ent e; Trozo *t; int n; uint64_t nominal, paso, tope; Destino d; Acaba acaba; void *ctx; uint8_t *mem; Tablas *tab; Sal *s; uint8_t **buf, **tr; atomic_int mal; Testigo w; } Obra;
 enum { NADIE = INT32_MAX };
 
 static void espera(int *k) {
@@ -272,21 +272,22 @@ static void trozo(void *c, int i, int h) {
     // Ninguna copia puede salirse del principio del flujo: una marca de antes del byte 0 es un error.
     if (pos < VEN) { const unsigned min = (unsigned)(VEN - pos); for (size_t j = 0; j < m; j++) if ((a[j] & MARCA) && (a[j] & 0x7fffu) < min) goto mal; }
     if (!ven && !(ven = o->tr[h] = calloc(1, 1u << 16))) goto mal;
+    enum { PASO = 1 << 16 };                              // lo descomprimido no sale de la L2: se consume a trozos de 64 KB
+    if (!o->mem && !o->buf[h] && !(o->buf[h] = malloc(PASO))) goto mal;   // antes de pasar el testigo: después, este tramo ya no puede faltar
     traduce(ven, o->w.ven);
     if (m >= VEN) resuelve(a + m - VEN, VEN, ven, o->w.ven);
     else { memmove(o->w.ven, o->w.ven + m, VEN - m); resuelve(a, m, ven, o->w.ven + VEN - m); }
     o->w.pos = pos + m; atomic_store_explicit(&o->w.toca, fin ? NADIE : sig, memory_order_release);
     if (o->mem) { resuelve(a, m, ven, o->mem + pos); return; }
-    enum { PASO = 1 << 16 };                              // lo descomprimido no sale de la L2: se consume a trozos de 64 KB
-    if (!o->buf[h] && !(o->buf[h] = malloc(PASO))) goto mal;
     for (size_t j = 0; j < m; j += PASO) { const size_t q = m - j < PASO ? m - j : PASO; resuelve(a + j, q, ven, o->buf[h]); o->d(o->ctx, pos + j, o->buf[h], q, h); }
+    if (o->acaba && m) o->acaba(o->ctx, pos + m, h);
     return;
 mal: atomic_store(&o->mal, 1);
 }
-static int64_t obra(const uint8_t *z, size_t n, uint8_t *mem, Destino d, void *ctx, uint64_t tope, size_t bytes) {
+static int64_t obra(const uint8_t *z, size_t n, uint8_t *mem, Destino d, Acaba acaba, void *ctx, uint64_t tope, size_t bytes) {
     const int nh = hilos_cuantos(); const uint64_t p = principio(z, n), bits = (uint64_t)n * 8; if (p >= bits) return -1;
     Obra *o = aligned_alloc(64, (sizeof *o + 63) & ~(size_t)63); if (!o) return -1;
-    memset(o, 0, sizeof *o); o->e = (Ent){z, bits}; o->nominal = p; o->paso = (uint64_t)bytes * 8; o->tope = tope; o->d = d; o->ctx = ctx; o->mem = mem;
+    memset(o, 0, sizeof *o); o->e = (Ent){z, bits}; o->nominal = p; o->paso = (uint64_t)bytes * 8; o->tope = tope; o->d = d; o->acaba = acaba; o->ctx = ctx; o->mem = mem;
     const uint64_t nt = (bits - p + o->paso - 1) / o->paso; int64_t r = -1;
     if (nt < NADIE) {
         o->n = (int)nt; o->t = calloc((size_t)nt, sizeof(Trozo)); o->tab = malloc((size_t)nh * sizeof(Tablas)); o->s = calloc((size_t)nh, sizeof(Sal)); o->buf = calloc((size_t)nh, sizeof *o->buf); o->tr = calloc((size_t)nh, sizeof *o->tr);
@@ -302,7 +303,8 @@ static int64_t obra(const uint8_t *z, size_t n, uint8_t *mem, Destino d, void *c
     }
     free(o); return r;
 }
-int64_t inflar_a(const uint8_t *z, size_t n, Destino d, void *ctx, uint64_t tope, size_t trozo) { return obra(z, n, NULL, d, ctx, tope, trozo); }
+int64_t inflar_a(const uint8_t *z, size_t n, Destino d, void *ctx, uint64_t tope, size_t trozo) { return obra(z, n, NULL, d, NULL, ctx, tope, trozo); }
+int64_t inflar_a_tramos(const uint8_t *z, size_t n, Destino d, Acaba a, void *ctx, uint64_t tope, size_t trozo) { return obra(z, n, NULL, d, a, ctx, tope, trozo); }
 
 static size_t reserva(uint64_t n) { return (size_t)((n + 64 + 16383) & ~UINT64_C(16383)); }
 int64_t inflar_todo(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope) { return inflar_entre(z, n, sal, tope, 0, 0); }
@@ -316,7 +318,7 @@ int64_t inflar_entre(const uint8_t *z, size_t n, uint8_t **sal, uint64_t tope, s
 #ifdef MADV_HUGEPAGE
     if (n >= 1u << 20) madvise(m, cab, MADV_HUGEPAGE);
 #endif
-    const int64_t r = n < 2 * INFLAR_TROZO || hilos_cuantos() == 1 ? inflar_serie(z, n, m + antes, (size_t)max) : obra(z, n, m + antes, NULL, NULL, max, INFLAR_TROZO);
+    const int64_t r = n < 2 * INFLAR_TROZO || hilos_cuantos() == 1 ? inflar_serie(z, n, m + antes, (size_t)max) : obra(z, n, m + antes, NULL, NULL, NULL, max, INFLAR_TROZO);
     if (r < 0) { munmap(m, cab); return -1; }
     const size_t todo = antes + (size_t)r + detras, util = reserva(todo);
     if (util < cab) munmap(m + util, cab - util);
