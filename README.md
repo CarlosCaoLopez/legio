@@ -22,7 +22,7 @@ make                               # deja ./legio
 Varias páginas a la vez: `./legio fichero.pdf 1000 salida 1 2 14`. Por la salida estándar va una línea JSON por paso, con su tiempo:
 
 ```
-{"paso":"motor","nombre":"Legio","version":"0.2.0"}
+{"paso":"motor","nombre":"Legio","version":"0.2.1"}
 {"paso":"abrir","s":0.000217,"paginas":14}
 {"paso":"pagina","n":1,"s":0.017264,"pt":[612.000,792.000],"px":[1082,1400]}
 ```

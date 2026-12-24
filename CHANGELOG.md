@@ -2,7 +2,7 @@
 
 Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [versiones semánticas](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.2.1] - 2026-12-24
 
 ### Fixed
 

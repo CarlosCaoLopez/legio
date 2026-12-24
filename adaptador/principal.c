@@ -10,7 +10,7 @@
 #include "../motor/reserva.h"
 #include <unistd.h>
 #ifndef VERSION
-#define VERSION "0.2.0"
+#define VERSION "0.2.1"
 #endif
 
 static double ahora(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
