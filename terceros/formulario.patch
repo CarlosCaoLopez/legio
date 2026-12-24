@@ -1,0 +1,16 @@
+--- a/source/pdf/pdf-op-run.c
++++ b/source/pdf/pdf-op-run.c
+@@ -2559,6 +2577,13 @@
+ 			pr->gbot = oldbot;
+ 		}
+ 
++		/* A path that the form leaves unpainted, or a W without a painting
++		 * operator, ends with its stream: it must not reach the caller. */
++		pr->clip = 0;
++		fz_drop_path(ctx, pr->path);
++		pr->path = NULL;
++		pr->path = fz_new_path(ctx);
++
+ 		pdf_grestore(ctx, pr); /* Remove the state we pushed for the clippath */
+ 
+ 		/* wrap up transparency stacks */

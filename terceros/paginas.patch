@@ -1,0 +1,46 @@
+--- a/source/pdf/pdf-page.c
++++ b/source/pdf/pdf-page.c
+@@ -44,6 +44,13 @@
+ 	}
+ }
+ 
++/* The root of the page tree may be, against the standard, the only page of the document. */
++static int
++is_lone_page(fz_context *ctx, pdf_obj *node)
++{
++	return pdf_name_eq(ctx, pdf_dict_get(ctx, node, PDF_NAME(Type)), PDF_NAME(Page)) && !pdf_dict_get(ctx, node, PDF_NAME(Kids));
++}
++
+ int
+ pdf_count_pages(fz_context *ctx, pdf_document *doc)
+ {
+@@ -55,7 +62,17 @@
+ 	if (doc->linear_page_count != 0)
+ 		pages = doc->linear_page_count;
+ 	else
+-		pages = pdf_to_int(ctx, pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages/Count"));
++	{
++		pdf_obj *root = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages");
++		if (!pdf_is_dict(ctx, root) && doc->file && !doc->repair_attempted)
++		{
++			/* The xref table can be read, but it does not lead to the page tree: do not trust it */
++			fz_warn(ctx, "cannot find page tree; trying to repair the xref");
++			pdf_repair_xref(ctx, doc);
++			root = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages");
++		}
++		pages = is_lone_page(ctx, root) ? 1 : pdf_to_int(ctx, pdf_dict_get(ctx, root, PDF_NAME(Count)));
++	}
+ 	if (pages < 0)
+ 		fz_throw(ctx, FZ_ERROR_FORMAT, "Invalid number of pages");
+ 	/* set an upper bound to cope with malicious /Count entries; as there
+@@ -273,6 +290,10 @@
+ 	if (!node)
+ 		fz_throw(ctx, FZ_ERROR_FORMAT, "cannot find page tree");
+ 
++	/* Without a parent it cannot be moved or deleted, only read */
++	if (needle == 0 && !parentp && is_lone_page(ctx, node))
++		return node;
++
+ 	hit = pdf_lookup_page_loc_imp(ctx, doc, node, &skip, parentp, indexp);
+ 	if (!hit)
+ 		fz_throw(ctx, FZ_ERROR_FORMAT, "cannot find page %d in page tree", needle+1);

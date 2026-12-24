@@ -1,0 +1,33 @@
+--- a/source/pdf/pdf-shade.c
++++ b/source/pdf/pdf-shade.c
+@@ -352,6 +352,14 @@
+ 
+ /* Load all of the shading dictionary parameters, then switch on the shading type. */
+ 
++/* A shading whose function takes another number of inputs is invalid (ISO 32000-1, 8.7.4.5): it is not painted. */
++static void
++check_shade_function(fz_context *ctx, pdf_obj *obj, int in)
++{
++	if (pdf_array_len(ctx, pdf_dict_get(ctx, obj, PDF_NAME(Domain))) / 2 != in)
++		fz_throw(ctx, FZ_ERROR_SYNTAX, "shading function with a wrong number of inputs");
++}
++
+ static fz_shade *
+ pdf_load_shading_dict(fz_context *ctx, pdf_document *doc, pdf_obj *dict, fz_matrix transform)
+ {
+@@ -416,6 +424,7 @@
+ 			func[0] = pdf_load_function(ctx, obj, in, out);
+ 			if (!func[0])
+ 				fz_throw(ctx, FZ_ERROR_SYNTAX, "cannot load shading function (%d 0 R)", pdf_to_num(ctx, obj));
++			check_shade_function(ctx, obj, in);
+ 		}
+ 		else if (pdf_is_array(ctx, obj))
+ 		{
+@@ -442,6 +451,7 @@
+ 				func[i] = pdf_load_function(ctx, pdf_array_get(ctx, obj, i), in, out);
+ 				if (!func[i])
+ 					fz_throw(ctx, FZ_ERROR_SYNTAX, "cannot load shading function (%d 0 R)", pdf_to_num(ctx, obj));
++				check_shade_function(ctx, pdf_array_get(ctx, obj, i), in);
+ 			}
+ 		}
+ 		else if (type < 4)
